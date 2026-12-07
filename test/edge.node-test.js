@@ -750,3 +750,12 @@ test('every single-quote suggestion parses', () => {
   walk('', 5);
   assert.ok(n > 20000, String(n));
 });
+
+test('numbers that String() writes with an exponent are written out in full, on every Node version', () => {
+  const one = (v) => stringify({ type: 'compare', field: 'x', op: '=', values: [v] });
+  assert.equal(one(1e-7), 'x = 0.0000001');
+  assert.equal(one(-1.5e-7), 'x = -0.00000015');
+  assert.equal(one(1.2345e21), 'x = 1234500000000000000000');
+  assert.equal(one(1e-100), `x = 0.${'0'.repeat(99)}1`); // 100 decimals: the most
+  assert.throws(() => one(5e-324), RangeError); // more than 100 decimals
+});
