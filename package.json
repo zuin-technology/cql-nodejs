@@ -1,0 +1,60 @@
+{
+  "name": "@reflective-technology/cql",
+  "version": "1.0.0",
+  "description": "CQL v3 parser, validator, and OpenSearch / ClickHouse converter",
+  "license": "MIT",
+  "author": "Reflective Technology RD Team <rd@zuin.ai> (https://www.zuin.ai)",
+  "keywords": [
+    "cql",
+    "query-language",
+    "parser",
+    "opensearch",
+    "clickhouse"
+  ],
+  "homepage": "https://github.com/reflective-technology/cql-nodejs",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/reflective-technology/cql-nodejs.git"
+  },
+  "bugs": {
+    "url": "https://github.com/reflective-technology/cql-nodejs/issues"
+  },
+  "private": true,
+  "type": "commonjs",
+  "main": "lib/cjs/index.js",
+  "module": "lib/esm/index.js",
+  "types": "lib/cjs/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./lib/esm/index.d.ts",
+        "default": "./lib/esm/index.js"
+      },
+      "require": {
+        "types": "./lib/cjs/index.d.ts",
+        "default": "./lib/cjs/index.js"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "sideEffects": false,
+  "files": [
+    "lib",
+    "dist",
+    "cql-v3.md"
+  ],
+  "scripts": {
+    "clean": "node -e \"require('fs').rmSync('lib', { recursive: true, force: true })\"",
+    "build:lib": "npm run clean && tsc -p tsconfig.json && tsc -p tsconfig.esm.json && node scripts/mark-esm.js",
+    "build": "npm run build:lib && node scripts/build-browser.js",
+    "test": "npm run build:lib && node scripts/build-browser.js --check && node --test test/*.node-test.js test/*.node-test.mjs",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
+}

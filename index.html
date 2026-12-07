@@ -1,0 +1,637 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CQL 驗證器</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --panel: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --border: #dcdcd6;
+    --accent: #2f6fdb; --ok: #1f8a4c; --ok-bg: #e7f5ec; --err: #c4352b; --err-bg: #fbeceb;
+    --mark: #ffd7d3; --code-bg: #f1f1ee;
+    --hl-keyword: #7c3aed; --hl-operator: #b45309; --hl-string: #1f8a4c; --hl-number: #2f6fdb; --hl-punct: #8a8a84;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #161615; --panel: #1f1f1d; --text: #ececea; --muted: #9a9a94; --border: #3a3a36;
+      --accent: #6c9cf0; --ok: #5cc98a; --ok-bg: #16301f; --err: #f07b72; --err-bg: #3a1c1a;
+      --mark: #6b2a25; --code-bg: #2a2a27;
+      --hl-keyword: #c4a7ff; --hl-operator: #f0b45c; --hl-string: #5cc98a; --hl-number: #6c9cf0; --hl-punct: #85857f;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.55 system-ui, -apple-system, "PingFang TC", "Noto Sans TC", sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; }
+  @media (max-width: 800px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+  section { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 16px; }
+  h2 { font-size: 14px; margin: 0 0 8px; color: var(--muted); font-weight: 600; }
+  textarea { width: 100%; resize: vertical; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
+    background: var(--bg); color: var(--text); font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  /* Grows with the text where field-sizing is supported (a formatted query takes several lines). */
+  #query { min-height: 110px; max-height: 420px; field-sizing: content; }
+  /* format indents with tabs; the colored copy (.hl) and the caret mirror must use the same width. */
+  #query, .hl { tab-size: 2; }
+  #fields { min-height: 260px; font-size: 13px; }
+  code, pre, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
+  pre { background: var(--code-bg); border-radius: 8px; padding: 10px 12px; margin: 0; overflow: auto; max-height: 420px;
+    white-space: pre-wrap; word-break: break-all; }
+  .status { display: flex; align-items: center; gap: 8px; font-weight: 600; padding: 8px 12px; border-radius: 8px; margin: 10px 0; }
+  .status.ok { background: var(--ok-bg); color: var(--ok); }
+  .status.bad { background: var(--err-bg); color: var(--err); }
+  .status.idle { background: var(--code-bg); color: var(--muted); }
+  #preview { line-height: 1.8; }
+  #preview mark { background: var(--mark); color: inherit; border-bottom: 2px solid var(--err); border-radius: 2px; }
+  #preview .eof { display: inline-block; min-width: 0.6em; }
+  ul.errors { list-style: none; padding: 0; margin: 0; }
+  ul.errors li { border-left: 3px solid var(--err); padding: 6px 10px; margin: 8px 0; background: var(--err-bg); border-radius: 0 6px 6px 0; }
+  .meta { color: var(--muted); font-size: 12px; }
+  .meta code { background: transparent; }
+  button { font: inherit; font-size: 13px; cursor: pointer; border: 1px solid var(--border); background: var(--panel);
+    color: var(--text); border-radius: 6px; padding: 3px 9px; }
+  button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  .suggest { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .suggest code { background: var(--panel); padding: 1px 6px; border-radius: 4px; word-break: break-all; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chips button { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; text-align: left; }
+  .row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  #fieldsErr { color: var(--err); font-size: 13px; min-height: 1em; margin-top: 4px; }
+  details summary { cursor: pointer; color: var(--muted); font-size: 14px; font-weight: 600; }
+  details[open] summary { margin-bottom: 8px; }
+  .opts { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+  .opts label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+  #osOut { max-height: 520px; }
+  .qwrap { position: relative; }
+  .qwrap #query { display: block; }
+  /* Syntax highlighting: the textarea's text is transparent over a colored copy (.hl) behind it. */
+  .hl { position: absolute; inset: 0; overflow: hidden; pointer-events: none; border: 1px solid transparent; border-radius: 8px;
+    padding: 10px 12px; background: var(--bg); color: var(--text); white-space: pre-wrap; overflow-wrap: break-word;
+    font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .qwrap.hl-on #query { position: relative; background: transparent; color: transparent; caret-color: var(--text); }
+  /* Any ::selection rule drops the browser's own selection color, so set one: half see-through,
+     so the colored text behind it still shows. */
+  .qwrap.hl-on #query::selection { color: transparent; background: color-mix(in srgb, var(--accent) 35%, transparent); }
+  .t-keyword { color: var(--hl-keyword); }
+  .t-operator { color: var(--hl-operator); }
+  .t-string { color: var(--hl-string); }
+  .t-number, .t-boolean { color: var(--hl-number); }
+  .t-paren, .t-comma { color: var(--hl-punct); }
+  .t-invalid { color: var(--err); text-decoration: underline wavy var(--err); text-underline-offset: 3px; }
+  .tools { display: inline-flex; gap: 12px; align-items: center; }
+  .ac { position: absolute; z-index: 10; width: 360px; max-width: 100%; max-height: 300px; overflow-y: auto; padding: 4px;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, .18); }
+  .ac-hint { color: var(--muted); font-size: 12px; padding: 3px 8px; }
+  .ac-item { display: flex; gap: 10px; align-items: baseline; padding: 4px 8px; border-radius: 5px; cursor: pointer; }
+  .ac-item.active { background: var(--code-bg); }
+  .ac-item code { flex-shrink: 0; }
+  .ac-detail { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ac-mirror { position: absolute; top: 0; left: 0; visibility: hidden; pointer-events: none; overflow: hidden;
+    white-space: pre-wrap; overflow-wrap: break-word; }
+  .keys { margin: 4px 0 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>CQL v3 驗證器</h1>
+  <p class="sub">邊打邊檢查：先解析語法，再用右邊的欄位清單檢查型別，正確時轉成 OpenSearch 查詢。規則見 cql-v3.md。</p>
+
+  <div class="grid">
+    <div>
+      <section>
+        <div class="row">
+          <h2><label for="query">CQL 查詢</label></h2>
+          <span class="tools">
+            <label class="meta"><input type="checkbox" id="autoComplete" checked> 自動完成</label>
+            <button id="formatBtn" type="button" title="排成多行、巢狀的條件縮排（Shift+Alt+F）" disabled>格式化</button>
+          </span>
+        </div>
+        <div class="qwrap" id="qwrap">
+          <div id="hl" class="hl" aria-hidden="true"></div>
+          <textarea id="query" spellcheck="false" autocomplete="off" autocapitalize="off"
+            role="combobox" aria-autocomplete="list" aria-controls="ac" aria-expanded="false"></textarea>
+          <div id="ac" class="ac" role="listbox" aria-label="自動完成" hidden></div>
+        </div>
+        <p class="meta keys" id="acKeys">自動完成：↑↓ 選擇 · Enter 套用（打了字或用過 ↑↓ 後 Tab 也可以） · 在值後面按 Enter 結束這個值 · 引號外的逗號加一個值 · Esc 關閉</p>
+        <div id="status" class="status idle">輸入查詢</div>
+        <div id="previewWrap" hidden>
+          <h2>錯誤位置</h2>
+          <pre id="preview"></pre>
+        </div>
+        <ul id="errors" class="errors"></ul>
+      </section>
+
+      <section id="osWrap" hidden>
+        <div class="row">
+          <h2>OpenSearch 查詢</h2>
+          <button id="copyOs" type="button">複製</button>
+        </div>
+        <div class="opts">
+          <label><input type="checkbox" id="alertMode"> 查詢 alert index（<code>alert.</code> 是根欄位，其他欄位在 <code>matches_values</code> 的 nested 裡）</label>
+        </div>
+        <pre id="osOut"></pre>
+        <p class="meta">只有查詢完全正確時才會產生。字串欄位假設是 keyword、IP 欄位是 ip，<code>raw.x</code> 對應 <code>raw_x</code>。</p>
+      </section>
+
+      <section id="outWrap" hidden>
+        <h2>標準寫法</h2>
+        <pre id="normalized"></pre>
+        <details style="margin-top:12px">
+          <summary>解析樹 (JSON)</summary>
+          <pre id="tree"></pre>
+        </details>
+      </section>
+
+      <section>
+        <h2>範例（點一下帶入）</h2>
+        <div class="chips" id="examples"></div>
+      </section>
+    </div>
+
+    <div>
+      <section>
+        <div class="row">
+          <h2><label for="fields">欄位清單 (JSON)</label></h2>
+          <button id="resetFields" type="button">還原預設</button>
+        </div>
+        <textarea id="fields" spellcheck="false"></textarea>
+        <div id="fieldsErr"></div>
+        <p class="meta">型別：string、number、ip、boolean、time、date。
+          <code>raw.</code> 開頭的欄位不用列，也沒有型別：值依運算子檢查。</p>
+        <label class="meta"><input type="checkbox" id="allowRaw" checked> 允許 <code>raw.</code> 欄位（關掉時只能用清單裡的欄位，<code>allowRaw: false</code>）</label>
+      </section>
+    </div>
+  </div>
+</main>
+
+<script src="dist/cql.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var DEFAULT_FIELDS = {
+    host_name: 'string', status: 'number', src: 'ip', dest: 'ip', is_blocked: 'boolean',
+    dest_port: 'number', bytes_in: 'number', http_method: 'string', uri_path: 'string',
+    uri_query: 'string', http_user_agent: 'string', http_referrer: 'string',
+    x_forwarded_for: 'string', process_path: 'string', x: 'string',
+    'alert.alert_subject': 'string', 'alert.severity': 'string', timestamp: 'time'
+  };
+
+  var EXAMPLES = [
+    'host_name = "brian"',
+    'host_name : "brian*"',
+    'host_name : "brian\\**"',
+    'host_name =~ "web[0-9]+"',
+    'uri_path =~ ".*\\.php.*"',
+    'process_path = "C:\\\\Windows\\\\System32\\\\cmd.exe"',
+    '(host_name = "brian") AND (status = 404)',
+    '((host_name = "brian") OR (host_name = "wayne")) AND (status = 404)',
+    '(status = (401, 403, 404)) AND (NOT src : "192.168.0.0/16")',
+    '(host_name = ("brian", "wayne")) AND (uri_path : "*/login*") AND (status = 401)',
+    '(bytes_in >= 100) AND (bytes_in <= 500)',
+    '(NOT src = "1.1.1.1")',
+    '((NOT src = "1.1.1.1") AND (status = 404))',
+    '(NOT ((http_method = "GET") AND (status = 200)))',
+    '(NOT x_forwarded_for EXISTS)',
+    '(raw.port > 1024) AND (raw.path : "/api/*")',
+    'raw.Custom_Field = "abc"',
+    '(alert.alert_subject : "*brute*") AND (src = "192.168.1.65")'
+  ];
+
+  var $ = function (id) { return document.getElementById(id); };
+  var queryEl = $('query'), fieldsEl = $('fields');
+
+  function store(key, value) { try { localStorage.setItem(key, value); } catch (e) { /* ignore */ } }
+  function load(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+
+  function el(tag, attrs, children) {
+    var n = document.createElement(tag);
+    if (attrs) Object.keys(attrs).forEach(function (k) {
+      if (k === 'text') n.textContent = attrs[k]; else n.setAttribute(k, attrs[k]);
+    });
+    (children || []).forEach(function (c) { n.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+    return n;
+  }
+
+  /** Error positions are 1-based code points; textarea selection uses UTF-16 offsets. */
+  function toUtf16(chars, cp) {
+    var n = 0;
+    for (var i = 0; i < cp && i < chars.length; i++) n += chars[i].length;
+    return n;
+  }
+
+  /** Read and check the field list; shows or clears its message. Returns null when unusable. */
+  function readFields() {
+    var msg = $('fieldsErr'), f;
+    try {
+      f = JSON.parse(fieldsEl.value || '{}');
+    } catch (e) {
+      msg.textContent = '欄位清單不是合法的 JSON：' + e.message;
+      return null;
+    }
+    if (!f || typeof f !== 'object' || Array.isArray(f)) {
+      msg.textContent = '欄位清單要是 {"欄位": "型別"} 的物件';
+      return null;
+    }
+    try {
+      CQL.validate({ type: 'and', items: [] }, f); // an empty tree: checks the types only
+    } catch (e) {
+      msg.textContent = e.message;
+      return null;
+    }
+    msg.textContent = '';
+    return f;
+  }
+
+  function renderPreview(text, errors) {
+    var chars = Array.from(text);
+    var pre = $('preview');
+    pre.textContent = '';
+    // Mark each code point covered by any error; end of input is length + 1.
+    var marked = new Array(chars.length + 1).fill(false);
+    errors.forEach(function (e) {
+      for (var i = e.start - 1; i <= e.end - 1 && i <= chars.length; i++) if (i >= 0) marked[i] = true;
+    });
+    var buf = '', cur = false;
+    function flush() {
+      if (!buf) return;
+      pre.appendChild(cur ? el('mark', { text: buf }) : document.createTextNode(buf));
+      buf = '';
+    }
+    for (var i = 0; i < chars.length; i++) {
+      if (marked[i] !== cur) { flush(); cur = marked[i]; }
+      buf += chars[i];
+    }
+    flush();
+    if (marked[chars.length]) pre.appendChild(el('mark', { class: 'eof', title: '結尾', text: ' ' }));
+  }
+
+  function renderErrors(text, errors, stage) {
+    var ul = $('errors');
+    ul.textContent = '';
+    var chars = Array.from(text);
+    errors.forEach(function (e) {
+      var pos = e.start === e.end ? '第 ' + e.start + ' 個字元' : '第 ' + e.start + '–' + e.end + ' 個字元';
+      var li = el('li', null, [
+        el('div', { text: e.message }),
+        el('div', { class: 'meta' }, [stage + ' · ' + pos + ' · ', el('code', { text: e.code })])
+      ]);
+      li.addEventListener('click', function (ev) {
+        if (ev.target.tagName === 'BUTTON') return;
+        queryEl.focus();
+        queryEl.setSelectionRange(toUtf16(chars, e.start - 1), toUtf16(chars, Math.min(e.end, chars.length)));
+        acRender();
+      });
+      li.style.cursor = 'pointer';
+      li.title = '點一下選取錯誤位置';
+      if (e.suggestion !== undefined) {
+        var btn = el('button', { type: 'button', text: '套用' });
+        btn.addEventListener('click', function () { setQuery(e.suggestion); });
+        li.appendChild(el('div', { class: 'suggest' }, ['建議：', el('code', { text: e.suggestion }), btn]));
+      }
+      ul.appendChild(li);
+    });
+  }
+
+  // ---- syntax highlighting (CQL.highlight; drawn behind the transparent textarea) ----
+
+  var hlEl = $('hl');
+
+  function renderHighlight() {
+    hlEl.textContent = '';
+    CQL.highlight(queryEl.value).forEach(function (t) {
+      hlEl.appendChild(t.kind === 'space' ? document.createTextNode(t.text) : el('span', { class: 't-' + t.kind, text: t.text }));
+    });
+    hlEl.appendChild(document.createTextNode(' ')); // a trailing newline still takes a line, as in the textarea
+    syncHighlight();
+  }
+
+  /** Match the textarea's scroll position and its scrollbar, so both wrap and scroll alike. */
+  function syncHighlight() {
+    var cs = getComputedStyle(queryEl);
+    var bar = queryEl.offsetWidth - queryEl.clientWidth - parseFloat(cs.borderLeftWidth) - parseFloat(cs.borderRightWidth);
+    hlEl.style.paddingRight = (parseFloat(cs.paddingRight) + bar) + 'px';
+    hlEl.scrollTop = queryEl.scrollTop;
+    hlEl.scrollLeft = queryEl.scrollLeft;
+  }
+
+  /** Lay the query out over several lines (CQL.format); only when it parses. */
+  function formatQuery() {
+    var tree;
+    try { tree = CQL.parse(queryEl.value); } catch (e) { return; }
+    var text = CQL.format(tree);
+    if (text === queryEl.value) return;
+    acEdit({ text: text, caret: text.length });
+    ac.open = false;
+    acHide();
+  }
+
+  function run() {
+    var text = queryEl.value;
+    store('cql.query', text);
+    renderHighlight();
+    $('formatBtn').disabled = true;
+    var fields = readFields();
+    ac.fields = fields || {}; // a broken list offers no fields, as it checks none
+    var status = $('status');
+    $('errors').textContent = '';
+    $('previewWrap').hidden = true;
+    $('outWrap').hidden = true;
+    $('osWrap').hidden = true;
+
+    if (!text.trim()) {
+      status.className = 'status idle';
+      status.textContent = '輸入查詢';
+      return;
+    }
+
+    var tree;
+    try {
+      tree = CQL.parse(text);
+    } catch (e) {
+      if (!(e instanceof CQL.CqlError)) throw e;
+      var err = e.toJSON();
+      status.className = 'status bad';
+      status.textContent = '✗ 語法錯誤';
+      $('previewWrap').hidden = false;
+      renderPreview(text, [err]);
+      renderErrors(text, [err], '解析');
+      return;
+    }
+
+    $('formatBtn').disabled = false;
+    $('outWrap').hidden = false;
+    $('normalized').textContent = CQL.stringify(tree);
+    $('tree').textContent = JSON.stringify(tree, function (k, v) {
+      return /Loc$|^valueLocs$/.test(k) ? undefined : v;
+    }, 2);
+
+    if (!fields) {
+      status.className = 'status idle';
+      status.textContent = '語法正確；欄位清單有錯，沒有檢查欄位';
+      return;
+    }
+    var errors = CQL.validate(tree, fields, { source: text, allowRaw: rawOpt().allowRaw });
+    if (errors.length === 0) {
+      status.className = 'status ok';
+      status.textContent = '✓ 正確';
+      var query = CQL.toOpenSearch(tree, fields, { alert: $('alertMode').checked, allowRaw: rawOpt().allowRaw });
+      $('osOut').textContent = JSON.stringify({ query: query }, null, 2);
+      $('osWrap').hidden = false;
+      return;
+    }
+    status.className = 'status bad';
+    status.textContent = '✗ 語法正確，但有 ' + errors.length + ' 個欄位或值的錯誤';
+    $('previewWrap').hidden = false;
+    renderPreview(text, errors);
+    renderErrors(text, errors, '驗證');
+  }
+
+  /** The allowRaw checkbox as the option object the library takes. */
+  function rawOpt() { return { allowRaw: $('allowRaw').checked }; }
+
+  function setQuery(text) {
+    queryEl.value = text;
+    queryEl.focus();
+    run();
+  }
+
+  // ---- autocomplete (CQL.suggest and friends; this part only draws the list) ----
+
+  var acEl = $('ac'), acOn = $('autoComplete');
+  // navigated: ↑↓ was used, so Tab picks; editing: inside acEdit (its input event is handled there).
+  var ac = { open: false, active: 0, shown: null, fields: {}, navigated: false, editing: false };
+  var mirror = null;
+
+  /** Where a text position is drawn inside .qwrap, using a hidden copy of the textarea. */
+  function caretPoint(pos) {
+    var cs = getComputedStyle(queryEl);
+    if (!mirror) {
+      mirror = el('div', { class: 'ac-mirror', 'aria-hidden': 'true' });
+      queryEl.parentNode.appendChild(mirror);
+    }
+    ['boxSizing', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderRightWidth',
+      'borderBottomWidth', 'borderLeftWidth', 'borderStyle', 'fontFamily', 'fontSize', 'fontWeight', 'fontStyle',
+      'lineHeight', 'letterSpacing', 'wordSpacing', 'tabSize', 'textIndent', 'textTransform'
+    ].forEach(function (p) { mirror.style[p] = cs[p]; });
+    // clientWidth leaves out a scrollbar, so the copy wraps where the textarea does.
+    mirror.style.width = (queryEl.clientWidth + parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth)) + 'px';
+    // As tall as the textarea (overflow hidden): a long query must not make the page taller.
+    mirror.style.height = queryEl.offsetHeight + 'px';
+    mirror.textContent = queryEl.value.slice(0, pos);
+    var mark = el('span', { text: '\u200b' });
+    mirror.appendChild(mark);
+    return {
+      left: queryEl.offsetLeft + mirror.clientLeft + mark.offsetLeft - queryEl.scrollLeft,
+      top: queryEl.offsetTop + mirror.clientTop + mark.offsetTop - queryEl.scrollTop,
+      height: mark.offsetHeight
+    };
+  }
+
+  function acHide() {
+    ac.shown = null;
+    acEl.hidden = true;
+    queryEl.setAttribute('aria-expanded', 'false');
+    queryEl.removeAttribute('aria-activedescendant');
+  }
+
+  function acRender() {
+    if (typeof CQL === 'undefined' || !acOn.checked || !ac.open || document.activeElement !== queryEl ||
+        queryEl.selectionStart !== queryEl.selectionEnd) return acHide();
+    var r = CQL.suggest(queryEl.value, queryEl.selectionStart, ac.fields, rawOpt());
+    if (r.step === 'none' || (!r.options.length && !r.hints.length)) return acHide();
+    ac.active = Math.min(ac.active, Math.max(r.options.length - 1, 0));
+    ac.shown = r;
+
+    acEl.textContent = '';
+    r.hints.forEach(function (h) { acEl.appendChild(el('div', { class: 'ac-hint', text: h.message })); });
+    r.options.forEach(function (o, i) {
+      var row = el('div', {
+        class: 'ac-item' + (i === ac.active ? ' active' : ''), role: 'option', id: 'ac-' + i,
+        'aria-selected': String(i === ac.active)
+      }, [el('code', { text: o.value }), el('span', { class: 'ac-detail', text: o.detail || '' })]);
+      row.addEventListener('mousedown', function (ev) { ev.preventDefault(); acPick(o); });
+      row.addEventListener('mousemove', function () { if (ac.active !== i) { ac.active = i; acRender(); } });
+      acEl.appendChild(row);
+    });
+    acEl.hidden = false;
+    queryEl.setAttribute('aria-expanded', 'true');
+    if (r.options.length) queryEl.setAttribute('aria-activedescendant', 'ac-' + ac.active);
+    else queryEl.removeAttribute('aria-activedescendant');
+
+    // Anchor at the start of the word being replaced, so the list stays put while typing.
+    var pt = caretPoint(r.replaceStart);
+    var top = Math.min(Math.max(pt.top + pt.height + 2, queryEl.offsetTop), queryEl.offsetTop + queryEl.offsetHeight);
+    var maxLeft = acEl.parentNode.clientWidth - acEl.offsetWidth;
+    acEl.style.left = Math.max(Math.min(pt.left - 8, maxLeft), 0) + 'px';
+    acEl.style.top = top + 'px';
+    var activeRow = document.getElementById('ac-' + ac.active);
+    if (activeRow) activeRow.scrollIntoView({ block: 'nearest' });
+  }
+
+  /** Replace only the changed part with insertText, so the browser's undo still works. */
+  function acEdit(edit) {
+    var old = queryEl.value, next = edit.text, p = 0, s = 0;
+    while (p < old.length && p < next.length && old[p] === next[p]) p++;
+    while (s < old.length - p && s < next.length - p && old[old.length - 1 - s] === next[next.length - 1 - s]) s++;
+    queryEl.focus();
+    if (old !== next) {
+      queryEl.setSelectionRange(p, old.length - s);
+      var ok = false;
+      ac.editing = true;
+      try { ok = document.execCommand('insertText', false, next.slice(p, next.length - s)); } catch (e) { /* fall back */ }
+      ac.editing = false;
+      if (!ok || queryEl.value !== next) queryEl.value = next;
+    }
+    queryEl.setSelectionRange(edit.caret, edit.caret);
+    ac.open = true;
+    ac.active = 0;
+    ac.navigated = false;
+    run();
+    acRender();
+  }
+
+  function acPick(option) {
+    acEdit(CQL.applySuggestion(queryEl.value, queryEl.selectionStart, ac.fields, option, rawOpt()));
+  }
+
+  function acKeydown(ev) {
+    if (!acOn.checked || ev.isComposing || ev.keyCode === 229 || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+    // The caret may have moved without an event we redraw on (e.g. Ctrl+A/E on macOS): use the current one.
+    acRender();
+    var n = ac.shown ? ac.shown.options.length : 0;
+    var edit;
+    switch (ev.key) {
+      case 'ArrowDown':
+      case 'ArrowUp':
+        if (!n) return;
+        ev.preventDefault();
+        ac.active = (ac.active + (ev.key === 'ArrowDown' ? 1 : -1) + n) % n;
+        ac.navigated = true;
+        acRender();
+        break;
+      case 'Escape':
+        if (!ac.shown) return;
+        ev.preventDefault();
+        ac.open = false;
+        acHide();
+        break;
+      case 'Tab':
+        // Without a typed word or ↑↓, Tab leaves the textarea as usual.
+        if (!n || ev.shiftKey || (!ac.shown.keyword && !ac.navigated)) return;
+        ev.preventDefault();
+        acPick(ac.shown.options[ac.active]);
+        break;
+      case 'Enter':
+        if (ev.shiftKey) return;
+        if (n) {
+          ev.preventDefault();
+          acPick(ac.shown.options[ac.active]);
+          break;
+        }
+        edit = CQL.finishValue(queryEl.value, queryEl.selectionStart, ac.fields, rawOpt());
+        if (edit) {
+          ev.preventDefault();
+          acEdit(edit);
+        }
+        break;
+      default:
+        // Value lists and the closing " and ) that autocomplete inserted (see typeChar in README).
+        if (ev.key.length !== 1 || queryEl.selectionStart !== queryEl.selectionEnd) return;
+        edit = CQL.typeChar(queryEl.value, queryEl.selectionStart, ac.fields, ev.key, rawOpt());
+        if (edit) {
+          ev.preventDefault();
+          acEdit(edit);
+        }
+        break;
+    }
+  }
+
+  if (typeof CQL === 'undefined') {
+    $('status').className = 'status bad';
+    $('status').textContent = '找不到 dist/cql.js，請先執行 npm run build';
+    return;
+  }
+
+  var exBox = $('examples');
+  EXAMPLES.forEach(function (ex) {
+    var b = el('button', { type: 'button', text: ex });
+    b.addEventListener('click', function () { setQuery(ex); });
+    exBox.appendChild(b);
+  });
+
+  var savedFields = load('cql.fields');
+  fieldsEl.value = savedFields || JSON.stringify(DEFAULT_FIELDS, null, 2);
+  var savedQuery = load('cql.query');
+  queryEl.value = savedQuery !== null ? savedQuery : EXAMPLES[0];
+
+  queryEl.addEventListener('input', function () {
+    if (ac.editing) return;
+    run();
+    ac.open = true;
+    ac.active = 0;
+    ac.navigated = false;
+    acRender();
+  });
+  queryEl.addEventListener('keydown', acKeydown);
+  acEl.addEventListener('mousedown', function (ev) { ev.preventDefault(); }); // keep focus, e.g. on the scrollbar
+  queryEl.addEventListener('keyup', function (ev) {
+    if (!/^(Arrow(Up|Down)|Tab|Enter|Escape)$/.test(ev.key)) acRender();
+  });
+  queryEl.addEventListener('focus', function () { ac.open = true; acRender(); });
+  queryEl.addEventListener('click', function () { ac.open = true; acRender(); });
+  queryEl.addEventListener('blur', function () { ac.open = false; acHide(); });
+  queryEl.addEventListener('scroll', function () { syncHighlight(); if (ac.shown) acRender(); });
+  $('qwrap').classList.add('hl-on');
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(syncHighlight).observe(queryEl);
+  $('formatBtn').addEventListener('click', formatQuery);
+  queryEl.addEventListener('keydown', function (ev) {
+    if (ev.shiftKey && ev.altKey && ev.code === 'KeyF') { ev.preventDefault(); formatQuery(); }
+  });
+  window.addEventListener('resize', function () { if (ac.shown) acRender(); });
+  acOn.checked = load('cql.autocomplete') !== '0';
+  $('acKeys').hidden = !acOn.checked;
+  acOn.addEventListener('change', function () {
+    store('cql.autocomplete', acOn.checked ? '1' : '0');
+    $('acKeys').hidden = !acOn.checked;
+    acHide();
+  });
+  $('alertMode').checked = load('cql.alertMode') === '1';
+  $('alertMode').addEventListener('change', function () {
+    store('cql.alertMode', $('alertMode').checked ? '1' : '0');
+    run();
+  });
+  $('copyOs').addEventListener('click', function () {
+    var btn = $('copyOs');
+    function done(ok) {
+      btn.textContent = ok ? '已複製' : '複製失敗';
+      setTimeout(function () { btn.textContent = '複製'; }, 1200);
+    }
+    try {
+      navigator.clipboard.writeText($('osOut').textContent).then(function () { done(true); }, function () { done(false); });
+    } catch (e) {
+      done(false);
+    }
+  });
+  fieldsEl.addEventListener('input', function () { store('cql.fields', fieldsEl.value); run(); });
+  $('allowRaw').checked = load('cql.allowRaw') !== '0';
+  $('allowRaw').addEventListener('change', function () {
+    store('cql.allowRaw', $('allowRaw').checked ? '1' : '0');
+    run();
+    acRender();
+  });
+  $('resetFields').addEventListener('click', function () {
+    fieldsEl.value = JSON.stringify(DEFAULT_FIELDS, null, 2);
+    store('cql.fields', fieldsEl.value);
+    run();
+  });
+
+  run();
+})();
+</script>
+</body>
+</html>

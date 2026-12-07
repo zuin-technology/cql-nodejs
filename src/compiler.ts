@@ -1,0 +1,174 @@
+import { CqlError } from './errors.js';
+import { parse } from './parser.js';
+import { format, indentUnit } from './stringify.js';
+import type { FormatOptions } from './stringify.js';
+import { allowRawOption, fieldEntries, normalizeSchema, validate } from './validator.js';
+import { toOpenSearch } from './opensearch.js';
+import { applySuggestion, finishValue, suggest, typeChar } from './autocomplete.js';
+import type { SuggestOption, Suggestion, TextEdit } from './autocomplete.js';
+import type { OpenSearchOptions, Query } from './opensearch.js';
+import { paramPrefix, toClickHouse } from './clickhouse.js';
+import type { ClickHouseOptions, ClickHouseQuery } from './clickhouse.js';
+import type { CqlErrorJSON, FieldType, Fields, Node } from './types.js';
+
+export type Target = 'opensearch' | 'clickhouse';
+
+export interface CompilerOptions {
+  /**
+   * Allow `raw.` fields, which need not be listed (default true). When false,
+   * only the listed fields may be used: a `raw.` field is a `raw_not_allowed`
+   * error, and autocomplete does not offer `raw.`.
+   */
+  allowRaw?: boolean;
+}
+
+/** Options for one conversion; allowRaw is set on the compiler instead. */
+export type ConvertOptions<O> = Omit<O, 'allowRaw'>;
+
+/**
+ * What `CqlCompiler#parse` returns. Check `ok` first: when it is true, `ast`
+ * is the tree and `errors` is empty. When it is false, `errors` has one
+ * syntax error (`ast` is null) or every field and value error (`ast` is the
+ * tree that has them).
+ */
+export type ParseResult =
+  | { ok: true; ast: Node; errors: CqlErrorJSON[] }
+  | { ok: false; ast: Node | null; errors: CqlErrorJSON[] };
+
+/** What `CqlCompiler#convert` returns: the query when `ok`, otherwise null and the errors. */
+export type ConvertResult<Q> =
+  | { ok: true; query: Q; errors: CqlErrorJSON[] }
+  | { ok: false; query: null; errors: CqlErrorJSON[] };
+
+/**
+ * Parses CQL and converts it to OpenSearch or ClickHouse, for one field mapping.
+ *
+ *   const compiler = new CqlCompiler({ host_name: 'string', status: 'number', src: 'ip' });
+ *   compiler.parse('(status >= 400) AND (NOT src : "10.0.0.0/8")');
+ *   compiler.convert('host_name : "web*"', 'opensearch');
+ *   compiler.convert('host_name : "web*"', 'clickhouse');
+ *   compiler.suggest('host_name ', 10).options; // NOT, =, :, =~, EXISTS
+ *
+ *   new CqlCompiler(fields, { allowRaw: false }); // only the listed fields, no raw.*
+ *
+ * No method throws for bad CQL; errors come back in the result. A `cql`
+ * that is not a string is a TypeError.
+ */
+export class CqlCompiler {
+  /** Field name (lowercase) → type. A copy for reading: changing it has no effect. */
+  readonly fields: ReadonlyMap<string, FieldType>;
+  /** The field list as given (a copy); used for all checks and conversions, and keeps the name case. */
+  private readonly source: ReadonlyMap<string, FieldType>;
+  /** Whether `raw.` fields are allowed (CompilerOptions.allowRaw). Fixed: assigning to it throws (strict mode) or does nothing. */
+  declare readonly allowRaw: boolean;
+
+  /**
+   * @param fields field name → type: string, number, ip, boolean, time or date.
+   *   Names are case-insensitive. `raw.` fields need not be listed (unless allowRaw is false).
+   * @param options `allowRaw` (default true): false allows only the listed fields
+   * @throws TypeError for an unknown type, a name listed twice or an allowRaw that is not a boolean
+   *   (a mistake in the code, not in a query)
+   */
+  constructor(fields: Fields, options?: CompilerOptions | null) {
+    this.fields = normalizeSchema(fields);
+    this.source = new Map(fieldEntries(fields) as [string, FieldType][]);
+    // Not writable from JS either: a strict compiler must stay strict.
+    Object.defineProperty(this, 'allowRaw', { value: allowRawOption(options), enumerable: true });
+  }
+
+  /**
+   * CQL → AST, with every error found. Does not throw for bad CQL.
+   * @throws TypeError when `cql` is not a string
+   */
+  parse(cql: string): ParseResult {
+    let ast: Node;
+    try {
+      ast = parse(cql);
+    } catch (e) {
+      if (e instanceof CqlError) return { ok: false, ast: null, errors: [e.toJSON()] };
+      throw e;
+    }
+    const errors = validate(ast, this.source, { source: cql, allowRaw: this.allowRaw });
+    return errors.length ? { ok: false, ast, errors } : { ok: true, ast, errors };
+  }
+
+  /**
+   * CQL → OpenSearch query DSL, or a ClickHouse WHERE condition with parameters.
+   * Options: `alert` (OpenSearch) queries the alert index; `paramPrefix`
+   * (ClickHouse) names the parameters. See README.
+   */
+  convert(cql: string, target: 'opensearch', options?: ConvertOptions<OpenSearchOptions> | null): ConvertResult<Query>;
+  convert(cql: string, target: 'clickhouse', options?: ConvertOptions<ClickHouseOptions> | null): ConvertResult<ClickHouseQuery>;
+  convert<T extends Target>(
+    cql: string,
+    target: T,
+    options?: ConvertOptions<T extends 'opensearch' ? OpenSearchOptions : ClickHouseOptions> | null,
+  ): ConvertResult<T extends 'opensearch' ? Query : ClickHouseQuery>;
+  convert(
+    cql: string,
+    target: Target,
+    options?: ConvertOptions<OpenSearchOptions> | ConvertOptions<ClickHouseOptions> | null,
+  ): ConvertResult<Query | ClickHouseQuery> {
+    if (target !== 'opensearch' && target !== 'clickhouse') {
+      throw new TypeError(`Unknown target "${String(target)}"; use opensearch or clickhouse`);
+    }
+    if (options !== undefined && options !== null && typeof options !== 'object') {
+      throw new TypeError(`options must be an object, not ${JSON.stringify(options)}`);
+    }
+    if ((options as { allowRaw?: unknown } | null | undefined)?.allowRaw !== undefined) {
+      throw new TypeError('allowRaw is set when creating the CqlCompiler, not per convert call');
+    }
+    const opts = { ...options, allowRaw: this.allowRaw };
+    if (target === 'clickhouse') {
+      if ((opts as OpenSearchOptions).alert) throw new TypeError('alert mode is not supported for ClickHouse yet');
+      paramPrefix(opts as ClickHouseOptions); // a bad prefix is a TypeError whether or not the CQL is valid
+    }
+    const r = this.parse(cql);
+    if (!r.ok) return { ok: false, query: null, errors: r.errors };
+    const query = target === 'opensearch'
+      ? toOpenSearch(r.ast, this.source, opts as OpenSearchOptions)
+      : toClickHouse(r.ast, this.source, opts as ClickHouseOptions);
+    return { ok: true, query, errors: [] };
+  }
+
+  /**
+   * Autocomplete choices at the caret (0-based UTF-16, e.g. a textarea's selectionStart).
+   * See `suggest` in README.
+   * @throws TypeError for a non-string text or a caret outside it
+   */
+  suggest(cql: string, caret: number): Suggestion {
+    return suggest(cql, caret, this.source, { allowRaw: this.allowRaw });
+  }
+
+  /** Insert an option `suggest` returned for the same text and caret. */
+  applySuggestion(cql: string, caret: number, option: SuggestOption): TextEdit {
+    return applySuggestion(cql, caret, this.source, option, { allowRaw: this.allowRaw });
+  }
+
+  /** For Enter in a value: close it and move on to AND/OR. Null when not after a value. */
+  finishValue(cql: string, caret: number): TextEdit | null {
+    return finishValue(cql, caret, this.source, { allowRaw: this.allowRaw });
+  }
+
+  /** For a typed character: auto-closing pairs and value lists. Null to type it as usual. See `typeChar` in README. */
+  typeChar(cql: string, caret: number, ch: string): TextEdit | null {
+    return typeChar(cql, caret, this.source, ch, { allowRaw: this.allowRaw });
+  }
+
+  /**
+   * The query over several lines (see `format`), or null when it has a syntax error.
+   * Field and value errors do not matter: only the syntax is needed.
+   * @throws TypeError when `cql` is not a string or indent is not spaces and tabs
+   */
+  format(cql: string, options?: FormatOptions | null): string | null {
+    indentUnit(options); // bad options throw even when cql does not parse
+    let ast: Node;
+    try {
+      ast = parse(cql);
+    } catch (e) {
+      if (e instanceof CqlError) return null;
+      throw e;
+    }
+    return format(ast, options);
+  }
+}
