@@ -2713,7 +2713,25 @@ exports.stringify = stringify;
 exports.format = format;
 exports.indentUnit = indentUnit;
 const quote_js_1 = require("./quote.js");
+/**
+ * A number written by String() with an exponent (1.5e-7, 1e+21), written out in full. Done on the digits
+ * rather than with toLocaleString: Node 20 refuses maximumFractionDigits above 20.
+ */
+function withoutExponent(s) {
+    const m = /^(-?)(\d+)(?:\.(\d+))?e([+-]\d+)$/i.exec(s);
+    if (!m)
+        return s;
+    const [, sign, int, frac = '', exp] = m;
+    const digits = int + frac;
+    const point = int.length + Number(exp); // where the decimal point goes in digits
+    if (point <= 0)
+        return `${sign}0.${'0'.repeat(-point)}${digits}`;
+    if (point >= digits.length)
+        return sign + digits + '0'.repeat(point - digits.length);
+    return `${sign}${digits.slice(0, point)}.${digits.slice(point)}`;
+}
 function formatValue(op, v) {
+    var _a;
     if (typeof v === 'number') {
         if (!Number.isFinite(v))
             throw new RangeError(`cannot write ${v} in CQL`);
@@ -2721,8 +2739,9 @@ function formatValue(op, v) {
         if (!/e/i.test(s))
             return s;
         // CQL has no exponent notation: 1e-7 → 0.0000001, 1e21 → 1000000000000000000000.
-        const plain = v.toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: 100 });
-        if (Number(plain) !== v)
+        const plain = withoutExponent(s);
+        // At most 100 decimals, as toLocaleString wrote them before (5e-324 is refused).
+        if (Number(plain) !== v || ((_a = plain.split('.')[1]) !== null && _a !== void 0 ? _a : '').length > 100)
             throw new RangeError(`cannot write ${s} in CQL without exponent notation`);
         return plain;
     }
