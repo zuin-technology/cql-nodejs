@@ -4,15 +4,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import * as esm from '@reflective-technology/cql';
-import { CqlCompiler, CqlError, parse } from '@reflective-technology/cql';
+import * as esm from '@zuin-technology/cql';
+import { CqlCompiler, CqlError, parse } from '@zuin-technology/cql';
 
 const require = createRequire(import.meta.url);
-const cjs = require('@reflective-technology/cql');
+const cjs = require('@zuin-technology/cql');
 
 test('import resolves to lib/esm, require to lib/cjs', () => {
-  assert.match(fileURLToPath(import.meta.resolve('@reflective-technology/cql')), /[\\/]lib[\\/]esm[\\/]index\.js$/);
-  assert.match(require.resolve('@reflective-technology/cql'), /[\\/]lib[\\/]cjs[\\/]index\.js$/);
+  assert.match(fileURLToPath(import.meta.resolve('@zuin-technology/cql')), /[\\/]lib[\\/]esm[\\/]index\.js$/);
+  assert.match(require.resolve('@zuin-technology/cql'), /[\\/]lib[\\/]cjs[\\/]index\.js$/);
 });
 
 test('ESM and CommonJS export the same names', () => {

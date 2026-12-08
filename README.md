@@ -1,4 +1,4 @@
-# @reflective-technology/cql
+# @zuin-technology/cql
 
 CQL v3 parser, validator, and converter to OpenSearch DSL and ClickHouse SQL, with autocomplete and syntax highlighting for query inputs.
 
@@ -12,11 +12,11 @@ CQL v3 parser, validator, and converter to OpenSearch DSL and ClickHouse SQL, wi
 ## Installation
 
 ```bash
-npm install @reflective-technology/cql
+npm install @zuin-technology/cql
 # or
-yarn add @reflective-technology/cql
+yarn add @zuin-technology/cql
 # or
-pnpm add @reflective-technology/cql
+pnpm add @zuin-technology/cql
 ```
 
 ## Usage
@@ -24,7 +24,7 @@ pnpm add @reflective-technology/cql
 ### Basic
 
 ```ts
-import { CqlCompiler } from '@reflective-technology/cql'
+import { CqlCompiler } from '@zuin-technology/cql'
 
 const cql = new CqlCompiler({ host_name: 'string', status: 'number', src: 'ip' })
 
@@ -44,7 +44,7 @@ cql.convert('(status >= 400) AND (src : "10.0.0.0/8")', 'clickhouse').query
 ```js
 import express from 'express'
 import { createClient } from '@clickhouse/client'
-import { CqlCompiler } from '@reflective-technology/cql'
+import { CqlCompiler } from '@zuin-technology/cql'
 
 const app = express()
 const clickhouse = createClient()
@@ -70,7 +70,7 @@ app.listen(3000)
 
 ```ts
 import { Component, computed, signal } from '@angular/core'
-import { CqlCompiler, highlight, type TextEdit } from '@reflective-technology/cql'
+import { CqlCompiler, highlight, type TextEdit } from '@zuin-technology/cql'
 
 @Component({
   selector: 'app-cql-input',
@@ -200,9 +200,9 @@ This project is licensed under the [MIT License](LICENSE).
 
 ## Contributing
 
-Contributions are welcome! Please open an issue or submit a pull request on [GitHub](https://github.com/reflective-technology/cql-nodejs). Run `npm test`; `index.html` is a demo page.
+Contributions are welcome! Please open an issue or submit a pull request on [GitHub](https://github.com/zuin-technology/cql-nodejs). Run `npm test`; `index.html` is a demo page.
 
 ## Links
 
-- [Homepage](https://github.com/reflective-technology/cql-nodejs)
-- [Issues](https://github.com/reflective-technology/cql-nodejs/issues)
+- [Homepage](https://github.com/zuin-technology/cql-nodejs)
+- [Issues](https://github.com/zuin-technology/cql-nodejs/issues)

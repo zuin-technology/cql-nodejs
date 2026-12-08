@@ -1265,8 +1265,8 @@ exports.CqlError = CqlError;
  * input as the user types. Works on any text, including half-typed or invalid
  * queries; it does not check the query (use `check` for that).
  *
- * Ported from dashboard-v3's cql-query-bar (branch 235-cql-feature): a word
- * after an operator, `(` of a value list or `,` is a value, otherwise a field.
+ * A word after an operator, `(` of a value list or `,` is a value, otherwise
+ * a field.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.highlight = highlight;
