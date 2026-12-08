@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "CQL v3 parser, validator, and OpenSearch / ClickHouse converter",
   "license": "MIT",
-  "author": "Reflective Technology RD Team <rd@zuin.ai> (https://www.zuin.ai)",
+  "author": "Zuin Technology RD Team <rd@zuin.ai> (https://www.zuin.ai)",
   "keywords": [
     "cql",
     "query-language",
