@@ -40,7 +40,6 @@
   "sideEffects": false,
   "files": [
     "lib",
-    "dist",
     "cql-v3.md"
   ],
   "scripts": {
