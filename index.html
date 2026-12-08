@@ -93,6 +93,22 @@
   .ac-mirror { position: absolute; top: 0; left: 0; visibility: hidden; pointer-events: none; overflow: hidden;
     white-space: pre-wrap; overflow-wrap: break-word; }
   .keys { margin: 4px 0 0; }
+  /* "+ custom raw field" row and its form inside the autocomplete list */
+  .ac-raw { display: flex; gap: 6px; align-items: baseline; padding: 4px 8px; border-radius: 5px; cursor: pointer; color: var(--accent); }
+  .ac-raw.active { background: var(--code-bg); }
+  .ac-sep { border-top: 1px solid var(--border); margin: 4px 0; }
+  .ac-form { padding: 4px 8px; }
+  .ac-title { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+  .ac-name { display: flex; align-items: center; border: 1px solid var(--border); border-radius: 6px; padding: 0 8px;
+    background: var(--bg); font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .ac-name:focus-within { border-color: var(--accent); }
+  .ac-name span { color: var(--muted); }
+  .ac-name input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; padding: 4px 0; }
+  .ac-error { color: var(--err); font-size: 12px; }
+  ul.raw-list { list-style: none; padding: 0; margin: 0 0 8px; }
+  ul.raw-list li { display: flex; gap: 8px; align-items: baseline; padding: 3px 0; border-bottom: 1px solid var(--border); }
+  ul.raw-list li button { margin-left: auto; }
+  #rawCall { margin-top: 6px; word-break: break-all; }
 </style>
 </head>
 <body>
@@ -116,7 +132,7 @@
             role="combobox" aria-autocomplete="list" aria-controls="ac" aria-expanded="false"></textarea>
           <div id="ac" class="ac" role="listbox" aria-label="自動完成" hidden></div>
         </div>
-        <p class="meta keys" id="acKeys">自動完成：↑↓ 選擇 · Enter 套用（打了字或用過 ↑↓ 後 Tab 也可以） · 在值後面按 Enter 結束這個值 · 引號外的逗號加一個值 · Esc 關閉</p>
+        <p class="meta keys" id="acKeys">自動完成：↑↓ 選擇 · Enter 套用（打了字或用過 ↑↓ 後 Tab 也可以） · 在值後面按 Enter 結束這個值 · 引號外的逗號加一個值 · Esc 關閉 · 在欄位的位置，清單裡的「＋ 自訂 raw 欄位」可加入有型別的 <code>raw.</code> 欄位</p>
         <div id="status" class="status idle">輸入查詢</div>
         <div id="previewWrap" hidden>
           <h2>錯誤位置</h2>
@@ -161,8 +177,19 @@
         <textarea id="fields" spellcheck="false"></textarea>
         <div id="fieldsErr"></div>
         <p class="meta">型別：string、number、ip、boolean、time、date。
-          <code>raw.</code> 開頭的欄位不用列，也沒有型別：值依運算子檢查。</p>
-        <label class="meta"><input type="checkbox" id="allowRaw" checked> 允許 <code>raw.</code> 欄位（關掉時只能用清單裡的欄位，<code>allowRaw: false</code>）</label>
+          <code>raw.</code> 開頭的欄位不用列：沒指定型別時值依運算子檢查，要指定型別請用下面的「自訂 raw 欄位」。</p>
+        <label class="meta"><input type="checkbox" id="allowRaw" checked> 允許 <code>raw.</code> 欄位（關掉時只能用清單裡的欄位和自訂 raw 欄位，<code>allowRaw: false</code>）</label>
+      </section>
+
+      <section>
+        <div class="row">
+          <h2>自訂 raw 欄位</h2>
+          <button id="clearRaw" type="button">全部清除</button>
+        </div>
+        <ul id="rawList" class="raw-list"></ul>
+        <p class="meta" id="rawEmpty">還沒有。開著「自動完成」，在要輸入欄位的位置選清單裡的「＋ 自訂 raw 欄位」加入。</p>
+        <p class="meta">有型別的 <code>raw.</code> 欄位照該型別檢查。每次加入或移除，都把整份清單交給 <code>compiler.setRawFields</code>（整份取代，不會累加）：</p>
+        <pre id="rawCall"></pre>
       </section>
     </div>
   </div>
@@ -202,8 +229,24 @@
     '(alert.alert_subject : "*brute*") AND (src = "192.168.1.65")'
   ];
 
+  /** Types offered for a custom raw field (time and date are not supported in queries). */
+  var RAW_TYPES = ['string', 'number', 'ip', 'boolean'];
+  var RAW_TYPE_HINTS = {
+    string: '文字：= 完全相等、: 萬用字元、=~ Regex',
+    number: '數字：= 和大小比較',
+    ip: 'IP：= 單一 IP、: 網段、大小比較',
+    boolean: 'true 或 false'
+  };
+  /** The name after "raw.", as the parser reads field names. */
+  var RAW_NAME = /^[A-Za-z_@][A-Za-z0-9_]*(\.[A-Za-z_@][A-Za-z0-9_]*)*$/;
+  /** ac.active for the "+ custom raw field" row, above the options. */
+  var RAW_INDEX = -1;
+
   var $ = function (id) { return document.getElementById(id); };
   var queryEl = $('query'), fieldsEl = $('fields');
+  /** Custom raw fields: name → type. The whole object goes to compiler.setRawFields on every change. */
+  var rawFields = {};
+  var compiler = null, compilerKey = null;
 
   function store(key, value) { try { localStorage.setItem(key, value); } catch (e) { /* ignore */ } }
   function load(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
@@ -336,7 +379,7 @@
     renderHighlight();
     $('formatBtn').disabled = true;
     var fields = readFields();
-    ac.fields = fields || {}; // a broken list offers no fields, as it checks none
+    getCompiler(fields || {}); // a broken list offers no listed fields (custom raw fields stay), as it checks none
     var status = $('status');
     $('errors').textContent = '';
     $('previewWrap').hidden = true;
@@ -375,11 +418,11 @@
       status.textContent = '語法正確；欄位清單有錯，沒有檢查欄位';
       return;
     }
-    var errors = CQL.validate(tree, fields, { source: text, allowRaw: rawOpt().allowRaw });
+    var errors = compiler.parse(text).errors;
     if (errors.length === 0) {
       status.className = 'status ok';
       status.textContent = '✓ 正確';
-      var query = CQL.toOpenSearch(tree, fields, { alert: $('alertMode').checked, allowRaw: rawOpt().allowRaw });
+      var query = compiler.convert(text, 'opensearch', { alert: $('alertMode').checked }).query;
       $('osOut').textContent = JSON.stringify({ query: query }, null, 2);
       $('osWrap').hidden = false;
       return;
@@ -391,8 +434,54 @@
     renderErrors(text, errors, '驗證');
   }
 
-  /** The allowRaw checkbox as the option object the library takes. */
-  function rawOpt() { return { allowRaw: $('allowRaw').checked }; }
+  /**
+   * The compiler for the field list and the allowRaw checkbox (allowRaw is fixed
+   * per compiler), made again when either changes. The custom raw fields go in
+   * with setRawFields.
+   */
+  function getCompiler(fields) {
+    var key = JSON.stringify(fields) + '|' + $('allowRaw').checked;
+    if (key !== compilerKey) {
+      compiler = new CQL.CqlCompiler(fields, { allowRaw: $('allowRaw').checked });
+      compiler.setRawFields(rawFields);
+      compilerKey = key;
+    }
+    return compiler;
+  }
+
+  // ---- custom raw fields (compiler.setRawFields) ----
+
+  /** Hand the whole list to compiler.setRawFields; on success keep and show it. False (and the message) when refused. */
+  function saveRawFields(next, errorEl) {
+    try {
+      compiler.setRawFields(next);
+    } catch (e) {
+      if (errorEl) errorEl.textContent = e.message;
+      return false;
+    }
+    rawFields = next;
+    store('cql.rawFields', JSON.stringify(next));
+    renderRawList();
+    return true;
+  }
+
+  function renderRawList() {
+    var ul = $('rawList'), names = Object.keys(rawFields);
+    ul.textContent = '';
+    names.forEach(function (name) {
+      var btn = el('button', { type: 'button', text: '移除' });
+      btn.addEventListener('click', function () {
+        var next = Object.assign({}, rawFields);
+        delete next[name];
+        saveRawFields(next);
+        run();
+      });
+      ul.appendChild(el('li', null, [el('code', { text: name }), el('span', { class: 'meta', text: rawFields[name] }), btn]));
+    });
+    $('rawEmpty').hidden = names.length > 0;
+    $('clearRaw').disabled = !names.length;
+    $('rawCall').textContent = 'compiler.setRawFields(' + JSON.stringify(rawFields, null, 2) + ')';
+  }
 
   function setQuery(text) {
     queryEl.value = text;
@@ -400,12 +489,14 @@
     run();
   }
 
-  // ---- autocomplete (CQL.suggest and friends; this part only draws the list) ----
+  // ---- autocomplete (compiler.suggest and friends; this part only draws the list) ----
 
   var acEl = $('ac'), acOn = $('autoComplete');
   // navigated: ↑↓ was used, so Tab picks; editing: inside acEdit (its input event is handled there).
-  var ac = { open: false, active: 0, shown: null, fields: {}, navigated: false, editing: false };
+  var ac = { open: false, active: 0, shown: null, rawRow: false, navigated: false, editing: false };
   var mirror = null;
+  /** The open "custom raw field" form: { caret, type, input, error, rows }, or null. It keeps its own DOM. */
+  var rawForm = null;
 
   /** Where a text position is drawn inside .qwrap, using a hidden copy of the textarea. */
   function caretPoint(pos) {
@@ -434,21 +525,47 @@
 
   function acHide() {
     ac.shown = null;
+    ac.rawRow = false;
     acEl.hidden = true;
     queryEl.setAttribute('aria-expanded', 'false');
     queryEl.removeAttribute('aria-activedescendant');
   }
 
+  /** The lowest ac.active: the "+ custom raw field" row when it is shown. */
+  function acMin() { return ac.rawRow ? RAW_INDEX : 0; }
+
+  /** Whether ac.active is a row that Enter or Tab can pick. */
+  function acHasActive() {
+    return ac.active === RAW_INDEX ? ac.rawRow : !!ac.shown && ac.active < ac.shown.options.length;
+  }
+
   function acRender() {
-    if (typeof CQL === 'undefined' || !acOn.checked || !ac.open || document.activeElement !== queryEl ||
+    if (rawForm) return; // the form keeps its own DOM and the focus
+    if (typeof CQL === 'undefined' || !compiler || !acOn.checked || !ac.open || document.activeElement !== queryEl ||
         queryEl.selectionStart !== queryEl.selectionEnd) return acHide();
-    var r = CQL.suggest(queryEl.value, queryEl.selectionStart, ac.fields, rawOpt());
-    if (r.step === 'none' || (!r.options.length && !r.hints.length)) return acHide();
-    ac.active = Math.min(ac.active, Math.max(r.options.length - 1, 0));
+    var r = compiler.suggest(queryEl.value, queryEl.selectionStart);
+    // Only where a field choice fits, as suggest decides: before nothing but ")" or the end
+    // (not at |status = 404, where the name would run into the text after the caret).
+    var rawRow = r.step === 'field' && /^\s*(\)|$)/.test(queryEl.value.slice(queryEl.selectionStart));
+    if (r.step === 'none' || (!r.options.length && !r.hints.length && !rawRow)) return acHide();
+    ac.rawRow = rawRow;
+    if (r.options.length) ac.active = Math.max(Math.min(ac.active, r.options.length - 1), acMin());
+    // With no options nothing is picked by default (Enter keeps its usual meaning); ↑↓ reach the row.
+    else if (ac.active !== RAW_INDEX || !rawRow) ac.active = 0;
     ac.shown = r;
 
     acEl.textContent = '';
     r.hints.forEach(function (h) { acEl.appendChild(el('div', { class: 'ac-hint', text: h.message })); });
+    if (rawRow) {
+      var raw = el('div', {
+        class: 'ac-raw' + (ac.active === RAW_INDEX ? ' active' : ''), role: 'option', id: 'ac-raw',
+        'aria-selected': String(ac.active === RAW_INDEX)
+      }, [el('span', { text: '＋ 自訂 raw 欄位' }), el('span', { class: 'ac-detail', text: '指定名稱和型別' })]);
+      raw.addEventListener('mousedown', function (ev) { ev.preventDefault(); openRawForm(); });
+      raw.addEventListener('mousemove', function () { if (ac.active !== RAW_INDEX) { ac.active = RAW_INDEX; acRender(); } });
+      acEl.appendChild(raw);
+      if (r.options.length) acEl.appendChild(el('div', { class: 'ac-sep' }));
+    }
     r.options.forEach(function (o, i) {
       var row = el('div', {
         class: 'ac-item' + (i === ac.active ? ' active' : ''), role: 'option', id: 'ac-' + i,
@@ -460,7 +577,8 @@
     });
     acEl.hidden = false;
     queryEl.setAttribute('aria-expanded', 'true');
-    if (r.options.length) queryEl.setAttribute('aria-activedescendant', 'ac-' + ac.active);
+    var activeId = ac.active === RAW_INDEX ? 'ac-raw' : 'ac-' + ac.active;
+    if (document.getElementById(activeId)) queryEl.setAttribute('aria-activedescendant', activeId);
     else queryEl.removeAttribute('aria-activedescendant');
 
     // Anchor at the start of the word being replaced, so the list stays put while typing.
@@ -469,8 +587,118 @@
     var maxLeft = acEl.parentNode.clientWidth - acEl.offsetWidth;
     acEl.style.left = Math.max(Math.min(pt.left - 8, maxLeft), 0) + 'px';
     acEl.style.top = top + 'px';
-    var activeRow = document.getElementById('ac-' + ac.active);
+    var activeRow = document.getElementById(activeId);
     if (activeRow) activeRow.scrollIntoView({ block: 'nearest' });
+  }
+
+  /** Open the form in place of the list: the name after "raw." (what was typed, to start with) and a type. */
+  function openRawForm() {
+    var r = ac.shown;
+    var input = el('input', {
+      type: 'text', 'aria-label': 'raw 欄位名稱', placeholder: '欄位名稱，區分大小寫', spellcheck: 'false', autocomplete: 'off',
+      'aria-controls': 'ac'
+    });
+    // What was typed, without raw.; nothing when it is only the start of "raw." (r, ra, raw).
+    var typed = r ? r.keyword : '';
+    input.value = typed.length < 4 && 'raw.'.indexOf(typed.toLowerCase()) === 0 ? '' : typed.replace(/^raw\./i, '');
+    var error = el('div', { class: 'ac-error', role: 'alert' });
+    var rows = RAW_TYPES.map(function (type) {
+      var row = el('div', { class: 'ac-item', role: 'option', id: 'ac-type-' + type, 'data-type': type },
+        [el('code', { text: type }), el('span', { class: 'ac-detail', text: RAW_TYPE_HINTS[type] })]);
+      row.addEventListener('mousemove', function () { setRawType(type); });
+      row.addEventListener('mousedown', function (ev) { ev.preventDefault(); setRawType(type); confirmRawForm(); });
+      return row;
+    });
+    // Set before the focus moves, so the textarea's blur keeps the list open.
+    rawForm = { caret: queryEl.selectionStart, type: 'string', input: input, error: error, rows: rows };
+    acEl.textContent = '';
+    acEl.appendChild(el('div', { class: 'ac-form' }, [
+      el('div', { class: 'ac-title', text: '自訂 raw 欄位' }),
+      el('label', { class: 'ac-name' }, [el('span', { text: 'raw.' }), input]),
+      error
+    ]));
+    acEl.appendChild(el('div', { class: 'ac-sep' }));
+    acEl.appendChild(el('div', { class: 'ac-hint', text: '型別：↑↓ 選擇 · Enter 或 Tab 加入 · Esc 或 Shift+Tab 取消' }));
+    rows.forEach(function (row) { acEl.appendChild(row); });
+    setRawType('string');
+    queryEl.removeAttribute('aria-activedescendant');
+    input.addEventListener('keydown', rawFormKeydown);
+    input.addEventListener('input', function () { error.textContent = ''; });
+    input.addEventListener('blur', function () {
+      // Switching to another window keeps the form; the focus comes back to the name box.
+      if (!document.hasFocus()) return;
+      if (rawForm && rawForm.input === input) { rawForm = null; ac.open = false; acHide(); }
+    });
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  }
+
+  function setRawType(type) {
+    rawForm.type = type;
+    rawForm.rows.forEach(function (row) {
+      var on = row.getAttribute('data-type') === type;
+      row.className = 'ac-item' + (on ? ' active' : '');
+      row.setAttribute('aria-selected', String(on));
+    });
+    rawForm.input.setAttribute('aria-activedescendant', 'ac-type-' + type);
+  }
+
+  function rawFormKeydown(ev) {
+    if (ev.isComposing || ev.keyCode === 229 || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+    switch (ev.key) {
+      case 'ArrowDown':
+      case 'ArrowUp': {
+        ev.preventDefault();
+        var i = RAW_TYPES.indexOf(rawForm.type) + (ev.key === 'ArrowDown' ? 1 : -1);
+        setRawType(RAW_TYPES[(i + RAW_TYPES.length) % RAW_TYPES.length]);
+        break;
+      }
+      case 'Enter':
+        ev.preventDefault();
+        confirmRawForm();
+        break;
+      case 'Tab':
+        ev.preventDefault();
+        if (ev.shiftKey) closeRawForm();
+        else confirmRawForm();
+        break;
+      case 'Escape':
+        ev.preventDefault();
+        closeRawForm();
+        break;
+      default:
+        break;
+    }
+  }
+
+  /** Back to the query, where the caret was, with the list. */
+  function closeRawForm() {
+    var caret = rawForm.caret;
+    rawForm = null;
+    ac.active = 0; // back on the first option, so Enter does not open the form again
+    queryEl.focus();
+    queryEl.setSelectionRange(caret, caret);
+    ac.open = true;
+    acRender();
+  }
+
+  /** Add the field to the list (the whole list goes to setRawFields), then put its name in the query. */
+  function confirmRawForm() {
+    var form = rawForm;
+    var name = form.input.value.trim().replace(/^raw\./i, '');
+    if (!name) {
+      form.error.textContent = '輸入 raw. 後面的欄位名稱';
+      return;
+    }
+    if (!RAW_NAME.test(name)) {
+      form.error.textContent = '名稱只能有英文字母、數字、_，用 . 分段，每段開頭是英文字母、_ 或 @';
+      return;
+    }
+    var next = Object.assign({}, rawFields);
+    next['raw.' + name] = form.type;
+    if (!saveRawFields(next, form.error)) return;
+    rawForm = null;
+    acEdit(compiler.applySuggestion(queryEl.value, form.caret, { kind: 'field', value: 'raw.' + name }));
   }
 
   /** Replace only the changed part with insertText, so the browser's undo still works. */
@@ -496,21 +724,31 @@
   }
 
   function acPick(option) {
-    acEdit(CQL.applySuggestion(queryEl.value, queryEl.selectionStart, ac.fields, option, rawOpt()));
+    acEdit(compiler.applySuggestion(queryEl.value, queryEl.selectionStart, option));
+  }
+
+  /** Enter or Tab on the active row. */
+  function acPickActive() {
+    if (ac.active === RAW_INDEX) openRawForm();
+    else acPick(ac.shown.options[ac.active]);
   }
 
   function acKeydown(ev) {
     if (!acOn.checked || ev.isComposing || ev.keyCode === 229 || ev.altKey || ev.ctrlKey || ev.metaKey) return;
     // The caret may have moved without an event we redraw on (e.g. Ctrl+A/E on macOS): use the current one.
     acRender();
-    var n = ac.shown ? ac.shown.options.length : 0;
+    // Rows: the options, and the "+ custom raw field" row above them while a field is expected.
+    var min = acMin();
+    var n = ac.shown ? ac.shown.options.length - min : 0;
+    var picked = acHasActive();
     var edit;
     switch (ev.key) {
       case 'ArrowDown':
       case 'ArrowUp':
         if (!n) return;
         ev.preventDefault();
-        ac.active = (ac.active + (ev.key === 'ArrowDown' ? 1 : -1) + n) % n;
+        // With no options ac.active is 0, past the only row: either key goes to it.
+        ac.active = ((Math.min(ac.active - min, n) + (ev.key === 'ArrowDown' ? 1 : -1) + n) % n) + min;
         ac.navigated = true;
         acRender();
         break;
@@ -522,18 +760,18 @@
         break;
       case 'Tab':
         // Without a typed word or ↑↓, Tab leaves the textarea as usual.
-        if (!n || ev.shiftKey || (!ac.shown.keyword && !ac.navigated)) return;
+        if (!picked || ev.shiftKey || (!ac.shown.keyword && !ac.navigated)) return;
         ev.preventDefault();
-        acPick(ac.shown.options[ac.active]);
+        acPickActive();
         break;
       case 'Enter':
         if (ev.shiftKey) return;
-        if (n) {
+        if (picked) {
           ev.preventDefault();
-          acPick(ac.shown.options[ac.active]);
+          acPickActive();
           break;
         }
-        edit = CQL.finishValue(queryEl.value, queryEl.selectionStart, ac.fields, rawOpt());
+        edit = compiler.finishValue(queryEl.value, queryEl.selectionStart);
         if (edit) {
           ev.preventDefault();
           acEdit(edit);
@@ -542,7 +780,7 @@
       default:
         // Value lists and the closing " and ) that autocomplete inserted (see typeChar in README).
         if (ev.key.length !== 1 || queryEl.selectionStart !== queryEl.selectionEnd) return;
-        edit = CQL.typeChar(queryEl.value, queryEl.selectionStart, ac.fields, ev.key, rawOpt());
+        edit = compiler.typeChar(queryEl.value, queryEl.selectionStart, ev.key);
         if (edit) {
           ev.preventDefault();
           acEdit(edit);
@@ -564,6 +802,14 @@
     exBox.appendChild(b);
   });
 
+  // The saved list, if it is one the form could have made; anything else is dropped.
+  try {
+    var savedRaw = JSON.parse(load('cql.rawFields') || '{}');
+    if (savedRaw && typeof savedRaw === 'object' && !Array.isArray(savedRaw) && Object.keys(savedRaw).every(function (k) {
+      return /^raw\./.test(k) && RAW_NAME.test(k.slice(4)) && RAW_TYPES.indexOf(savedRaw[k]) !== -1;
+    })) rawFields = savedRaw;
+  } catch (e) { /* not JSON */ }
+
   var savedFields = load('cql.fields');
   fieldsEl.value = savedFields || JSON.stringify(DEFAULT_FIELDS, null, 2);
   var savedQuery = load('cql.query');
@@ -578,13 +824,19 @@
     acRender();
   });
   queryEl.addEventListener('keydown', acKeydown);
-  acEl.addEventListener('mousedown', function (ev) { ev.preventDefault(); }); // keep focus, e.g. on the scrollbar
+  acEl.addEventListener('mousedown', function (ev) { // keep focus, e.g. on the scrollbar; the form's name box takes clicks
+    if (ev.target.tagName !== 'INPUT') ev.preventDefault();
+  });
   queryEl.addEventListener('keyup', function (ev) {
     if (!/^(Arrow(Up|Down)|Tab|Enter|Escape)$/.test(ev.key)) acRender();
   });
   queryEl.addEventListener('focus', function () { ac.open = true; acRender(); });
   queryEl.addEventListener('click', function () { ac.open = true; acRender(); });
-  queryEl.addEventListener('blur', function () { ac.open = false; acHide(); });
+  queryEl.addEventListener('blur', function () {
+    if (rawForm) return; // the focus moved into the custom raw field form
+    ac.open = false;
+    acHide();
+  });
   queryEl.addEventListener('scroll', function () { syncHighlight(); if (ac.shown) acRender(); });
   $('qwrap').classList.add('hl-on');
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(syncHighlight).observe(queryEl);
@@ -624,6 +876,10 @@
     run();
     acRender();
   });
+  $('clearRaw').addEventListener('click', function () {
+    saveRawFields({});
+    run();
+  });
   $('resetFields').addEventListener('click', function () {
     fieldsEl.value = JSON.stringify(DEFAULT_FIELDS, null, 2);
     store('cql.fields', fieldsEl.value);
@@ -631,6 +887,7 @@
   });
 
   run();
+  renderRawList();
 })();
 </script>
 </body>

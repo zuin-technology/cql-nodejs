@@ -29,3 +29,16 @@ test('index.html examples are all valid and convert to OpenSearch', () => {
     cql.toOpenSearch(r.tree, FIELDS, { alert: true });
   }
 });
+
+test('the custom raw field form in index.html offers types setRawFields takes and checks names as it does', () => {
+  const name = vm.runInNewContext(html.match(/var RAW_NAME = (\/.*\/);/)[1]);
+  const types = literal('RAW_TYPES');
+  const compiler = new cql.CqlCompiler({});
+  for (const type of types) assert.doesNotThrow(() => compiler.setRawFields({ 'raw.x': type }), type);
+  const names = ['x', 'original_src', '_a', '@ts', 'a.b', 'A1.b_2', 'a.@b', '1a', 'a.1b', 'a-b', 'a.', '.a', 'a..b', 'a b', '', 'é'];
+  for (const n of names) {
+    let accepted = true;
+    try { compiler.setRawFields({ ['raw.' + n]: 'string' }); } catch { accepted = false; }
+    assert.equal(name.test(n), accepted, n);
+  }
+});
