@@ -147,7 +147,21 @@ export class CqlInputComponent {
 #### `new CqlCompiler(fields, options)`
 
 - `fields`: Field types, as an object or `Map`: `string`, `number`, `ip`, `boolean`, `time` or `date` (`time` and `date` are rejected in queries).
-- `options.allowRaw` (optional): Allow unlisted `raw.*` fields (default: `true`).
+- `options.allowRaw` (optional): Allow unlisted `raw.*` fields (default: `true`). When `false`, only the listed fields and the raw fields given a type by `setRawFields` may be used.
+
+#### `setRawFields(rawFields)`
+
+Gives types to `raw.*` fields, e.g. `{ 'raw.original_src': 'ip' }`. A listed raw field is then checked and suggested as a field of that type (and converted as one for ClickHouse), and may be used even with `allowRaw: false`; other `raw.*` fields stay untyped. Each call replaces the whole list set before (nothing is kept), and `null` or `{}` clears it. Only the `raw.` prefix is case-insensitive. A bad list throws a `TypeError` and keeps the list set before. `compiler.rawFields` returns a copy of the list, with the `raw.` prefix in lowercase.
+
+```ts
+const compiler = new CqlCompiler({ host_name: 'string' })
+compiler.setRawFields({ 'raw.original_src': 'ip' })
+compiler.parse('raw.original_src : "abc*"').ok   // false: invalid_cidr
+compiler.setRawFields({ 'raw.port': 'number' })  // raw.original_src is untyped again
+compiler.parse('raw.original_src : "abc*"').ok   // true
+```
+
+In ClickHouse, `raw_*` columns are still `String`: a typed `ip` raw field is read through `toIPv6OrNull`, a `number` one through `toFloat64OrNull`, and a `boolean` one is compared as the text `true` or `false`. OpenSearch queries do not change.
 
 #### Methods
 
@@ -163,13 +177,13 @@ Carets are 0-based UTF-16 offsets (`selectionStart`).
 
 ### Functions
 
-- `check(cql, fields, { allowRaw })`: Returns `{ ok, tree, errors }`.
+- `check(cql, fields, { allowRaw, rawFields })`: Returns `{ ok, tree, errors }`.
 - `parse(cql)`: Returns the tree; throws `CqlError` on a syntax error.
-- `validate(tree, fields, { source, allowRaw })`: Returns field and value errors.
+- `validate(tree, fields, { source, allowRaw, rawFields })`: Returns field and value errors.
 - `stringify(tree)`, `format(tree, { indent })`: Return CQL text.
-- `toOpenSearch(tree, fields, options)`, `toClickHouse(tree, fields, options)`: Return the query.
+- `toOpenSearch(tree, fields, options)`, `toClickHouse(tree, fields, options)`: Return the query. Both take `allowRaw` and `rawFields`.
 - `highlight(cql)`: Returns `{ kind, text }` tokens for coloring.
-- `suggest`, `applySuggestion`, `finishValue`, `typeChar`: As the methods, with `fields` after `caret`.
+- `suggest`, `applySuggestion`, `finishValue`, `typeChar`: As the methods, with `fields` after `caret` and `{ allowRaw, rawFields }` last.
 - `quote(text)`, `checkRegex(regex)`, `isIP(text)`, `isCidr(text)`.
 
 ### Errors

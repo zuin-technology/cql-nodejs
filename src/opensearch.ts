@@ -14,6 +14,8 @@ export interface OpenSearchOptions {
   alert?: boolean;
   /** Allow `raw.` fields (default true); see ValidateOptions. */
   allowRaw?: boolean;
+  /** Types for some `raw.` fields, used only to check the query; see ValidateOptions. */
+  rawFields?: Fields | null;
 }
 
 /** One value's clause: an exact term (which may join a terms query) or anything else. */
@@ -39,11 +41,13 @@ const isTerm = (p: Part): p is { term: Value } => 'term' in p;
  *
  * A `raw.` field has no known type; its operators map as above (`:` with
  * a `*` → wildcard, otherwise term, so an IP or CIDR works on an ip field).
+ * A type from rawFields only changes which queries are valid: the clauses
+ * are the same, as the index mapping decides how raw_x is matched.
  *
  * The tree is validated first; an invalid tree throws the first CqlError.
  */
 export function toOpenSearch(tree: Node, fields: Fields, options?: OpenSearchOptions | null): Query {
-  const errors = validate(tree, fields, { allowRaw: options?.allowRaw });
+  const errors = validate(tree, fields, { allowRaw: options?.allowRaw, rawFields: options?.rawFields });
   if (errors.length) {
     const e = errors[0];
     throw new CqlError(e.code, e.start, e.end, e.message, e.suggestion);

@@ -75,16 +75,17 @@ export interface FormatOptions {
 
 /**
  * Like stringify, but over several lines: each AND / OR condition on its own
- * line, starting with the AND / OR, and a nested group indented inside its
- * parentheses. parse(format(tree)) gives the same tree as parse(stringify(tree)).
+ * line, the AND / OR at the end of the line before it, and a nested group
+ * indented inside its parentheses. parse(format(tree)) gives the same tree as
+ * parse(stringify(tree)).
  *
  *   ((host_name = "brian") OR (host_name = "wayne")) AND (status = 404)
  *   →
  *   (
- *   	(host_name = "brian")
- *   	OR (host_name = "wayne")
- *   )
- *   AND (status = 404)
+ *   	(host_name = "brian") OR
+ *   	(host_name = "wayne")
+ *   ) AND
+ *   (status = 404)
  *
  * @throws TypeError when indent is not a string of spaces and tabs
  */
@@ -113,7 +114,7 @@ function lines(node: Node, pad: string, unit: string): string {
     case 'and':
     case 'or': {
       const op = node.type.toUpperCase();
-      return node.items.map((item, i) => (i ? `\n${pad}${op} ` : '') + member(item, pad, unit)).join('');
+      return node.items.map((item) => member(item, pad, unit)).join(` ${op}\n${pad}`);
     }
     case 'not':
       return negation(node.item, pad, unit);

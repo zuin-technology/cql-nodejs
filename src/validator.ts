@@ -29,8 +29,8 @@ const looksNumeric = (s: string): boolean =>
   /^-?\d+(\.\d{1,20})?$/.test(s) && Math.abs(Number(s)) <= Number.MAX_SAFE_INTEGER;
 
 /**
- * `raw.` fields have no known type: every operator is allowed, and each value
- * only has to fit the operator (cql-v3.md decision 9). `:` takes any
+ * `raw.` fields have no known type (unless rawFields gives one): every operator
+ * is allowed, and each value only has to fit the operator (cql-v3.md decision 9). `:` takes any
  * string: a wildcard pattern on a text field, an IP or CIDR on an ip field.
  */
 const RAW_RULES: Record<Op, ValueKind> = {
@@ -63,15 +63,47 @@ export function normalizeSchema(fields: Fields | null | undefined): Map<string, 
   const entries = fieldEntries(fields);
   const schema = new Map<string, FieldType>();
   for (const [name, type] of entries) {
-    if (typeof type !== 'string' || (!own(RULES, type) && !UNSUPPORTED_TYPES.has(type))) {
-      throw new TypeError(`Unknown field type "${String(type)}" for "${name}"; use string, number, ip, boolean, time or date`);
-    }
+    assertFieldType(name, type);
     const key = name.toLowerCase();
     if (schema.has(key)) {
       throw new TypeError(`Field "${name}" is listed twice (names are case-insensitive)`);
     }
-    // raw. fields are not looked up here: they have no type (see RAW_RULES).
-    schema.set(key, type as FieldType);
+    // raw. fields are not looked up here: their types come from rawFields (see normalizeRawFields).
+    schema.set(key, type);
+  }
+  return schema;
+}
+
+function assertFieldType(name: string, type: unknown): asserts type is FieldType {
+  if (typeof type !== 'string' || (!own(RULES, type) && !UNSUPPORTED_TYPES.has(type))) {
+    throw new TypeError(`Unknown field type "${String(type)}" for "${name}"; use string, number, ip, boolean, time or date`);
+  }
+}
+
+/** A whole raw field name, as the parser reads names: raw { "." [A-Za-z_@][A-Za-z0-9_]* }. */
+export const RAW_NAME = /^raw(\.[A-Za-z_@][A-Za-z0-9_]*)+$/i;
+
+/**
+ * The types given for `raw.` fields, keyed as the parser writes the name:
+ * `raw.` in lowercase, the rest as given (it is case-sensitive). Throws a
+ * TypeError for a name that is not a raw field, an unknown type, or a name
+ * listed twice. A null or empty list declares nothing.
+ */
+export function normalizeRawFields(rawFields: Fields | null | undefined): Map<string, FieldType> {
+  if (rawFields !== undefined && rawFields !== null && (typeof rawFields !== 'object' || Array.isArray(rawFields))) {
+    throw new TypeError(`rawFields must be an object or a Map, not ${Array.isArray(rawFields) ? 'an array' : String(rawFields)}`);
+  }
+  const schema = new Map<string, FieldType>();
+  for (const [name, type] of fieldEntries(rawFields)) {
+    if (typeof name !== 'string' || !RAW_NAME.test(name)) {
+      throw new TypeError(`"${String(name)}" is not a raw field; rawFields names start with raw., e.g. raw.original_src`);
+    }
+    assertFieldType(name, type);
+    const key = 'raw' + name.slice(3);
+    if (schema.has(key)) {
+      throw new TypeError(`Raw field "${name}" is listed twice (only the raw. prefix is case-insensitive)`);
+    }
+    schema.set(key, type);
   }
   return schema;
 }
@@ -92,9 +124,16 @@ export interface ValidateOptions {
   source?: string;
   /**
    * Allow `raw.` fields, which need not be listed (default true). When false,
-   * only listed fields may be used and a `raw.` field is a `raw_not_allowed` error.
+   * only listed fields and the raw fields in rawFields may be used; any other
+   * `raw.` field is a `raw_not_allowed` error.
    */
   allowRaw?: boolean;
+  /**
+   * Types for some `raw.` fields, e.g. `{ 'raw.original_src': 'ip' }`. A listed
+   * raw field is checked as a field of that type instead of by the operator only,
+   * and may be used even when allowRaw is false. See normalizeRawFields.
+   */
+  rawFields?: Fields | null;
 }
 
 /** The allowRaw option: true unless it is false; anything other than a boolean is a TypeError. */
@@ -116,6 +155,7 @@ export function allowRawOption(options: { allowRaw?: unknown } | null | undefine
 export function validate(tree: Node, fields: Fields, options?: ValidateOptions | null): CqlErrorJSON[] {
   const schema = normalizeSchema(fields);
   const allowRaw = allowRawOption(options);
+  const rawSchema = normalizeRawFields(options?.rawFields);
   const source = options?.source;
   const chars = typeof source === 'string' ? Array.from(source) : null;
   const errors: CqlErrorJSON[] = [];
@@ -135,14 +175,20 @@ export function validate(tree: Node, fields: Fields, options?: ValidateOptions |
 
   function fieldType(node: CompareNode | ExistsNode): SupportedType | 'raw' | null {
     const loc: Loc = node.fieldLoc ?? node;
-    // raw.* may name fields the system does not list; their type is unknown, whatever
-    // the field list says, so values are checked against the operator only.
+    // raw.* may name fields the system does not list; unless rawFields gives a type,
+    // it is unknown, whatever the field list says, so values are checked against
+    // the operator only.
+    let type: FieldType | undefined;
     if (node.field.startsWith('raw.')) {
-      if (allowRaw) return 'raw';
-      report('raw_not_allowed', loc, `不能用 raw. 欄位 ${node.field}，只能用系統提供的欄位`);
-      return null;
+      type = rawSchema.get(node.field);
+      if (type === undefined) {
+        if (allowRaw) return 'raw';
+        report('raw_not_allowed', loc, `不能用 raw. 欄位 ${node.field}，只能用系統提供的欄位`);
+        return null;
+      }
+    } else {
+      type = schema.get(node.field);
     }
-    const type = schema.get(node.field);
     if (type === undefined) {
       report('unknown_field', loc, allowRaw
         ? `不認得的欄位 ${node.field}；系統沒有提供的欄位請用 raw. 前綴`
@@ -156,7 +202,8 @@ export function validate(tree: Node, fields: Fields, options?: ValidateOptions |
     return type;
   }
 
-  function checkValue(node: CompareNode, kind: ValueKind, value: Value, loc: Loc): void {
+  /** `untyped`: a raw. field with no type in rawFields, so only the operator decides. */
+  function checkValue(node: CompareNode, kind: ValueKind, value: Value, loc: Loc, untyped: boolean): void {
     // : keeps strings in escaped pattern form; show the text as the user means it.
     const shown = (v: string): string => (node.op === ':' ? v.replace(/\\(.)/gu, '$1') : v);
     switch (kind) {
@@ -167,7 +214,7 @@ export function validate(tree: Node, fields: Fields, options?: ValidateOptions |
           // Quote the text as written: 007 must stay 007, not become 7.
           const written = chars ? chars.slice(loc.start - 1, loc.end).join('') : String(value);
           // On a raw. field the type is unknown; only the operator needs a string.
-          const message = !node.field.startsWith('raw.') ? '字串欄位的值要加雙引號'
+          const message = !untyped ? '字串欄位的值要加雙引號'
             : kind === 'regex' ? 'Regex 要加雙引號'
               : ': 的值要加雙引號（萬用字元、IP 或網段）';
           report('value_type', loc, message, replace(loc, quoteText(written)));
@@ -257,7 +304,7 @@ export function validate(tree: Node, fields: Fields, options?: ValidateOptions |
       report('operator_not_allowed', node.opLoc, message);
       return;
     }
-    node.values.forEach((v, i) => checkValue(node, kind, v, node.valueLocs[i]));
+    node.values.forEach((v, i) => checkValue(node, kind, v, node.valueLocs[i], type === 'raw'));
   }
 
   function walk(node: Node): void {

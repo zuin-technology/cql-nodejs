@@ -1,4 +1,4 @@
-import { allowRawOption, fieldEntries, normalizeSchema } from './validator.js';
+import { RAW_NAME, allowRawOption, fieldEntries, normalizeRawFields, normalizeSchema } from './validator.js';
 import type { FieldType, Fields } from './types.js';
 
 /**
@@ -15,7 +15,7 @@ import type { FieldType, Fields } from './types.js';
 /** What the text before the caret is waiting for. */
 export type SuggestStep = 'field' | 'operator' | 'value' | 'next' | 'none';
 
-/** A field's type for autocomplete; `raw` is a `raw.` field, which takes every operator. */
+/** A field's type for autocomplete; `raw` is a `raw.` field with no type in rawFields, which takes every operator. */
 export type SuggestFieldType = Exclude<FieldType, 'time' | 'date'> | 'raw';
 
 export interface SuggestOption {
@@ -62,6 +62,8 @@ export interface Suggestion {
 export interface SuggestOptions {
   /** Offer `raw.` fields (default true); false matches CompilerOptions.allowRaw: false. */
   allowRaw?: boolean;
+  /** Types for some `raw.` fields: they are offered as fields of that type (see ValidateOptions). */
+  rawFields?: Fields | null;
 }
 
 /** The text after an edit and where to put the caret. */
@@ -95,10 +97,11 @@ interface LogicPlan {
   logic: 'AND' | 'OR' | null;
 }
 
-/** The listed fields (given order and name case) and whether raw.* is allowed. */
+/** The listed fields (given order and name case), whether raw.* is allowed, and the raw fields with a type. */
 interface Env {
   list: ReadonlyArray<readonly [string, FieldType]>;
   allowRaw: boolean;
+  raw: ReadonlyMap<string, FieldType>;
 }
 
 const OPERATOR_PATTERN = '=~|>=|<=|=|:|>|<';
@@ -179,7 +182,8 @@ function detailed(kind: SuggestOption['kind'], value: string, code: DetailCode, 
 /** The field list and options; a bad type or allowRaw is a TypeError, as in `validate`. */
 function makeEnv(fields: Fields | null | undefined, options: SuggestOptions | null | undefined): Env {
   normalizeSchema(fields ?? {});
-  return { list: fieldEntries(fields) as [string, FieldType][], allowRaw: allowRawOption(options) };
+  const allowRaw = allowRawOption(options);
+  return { list: fieldEntries(fields) as [string, FieldType][], allowRaw, raw: normalizeRawFields(options?.rawFields) };
 }
 
 function assertArgs(text: unknown, caret: unknown): void {
@@ -252,6 +256,12 @@ function findSegment(masked: string): { segmentStart: number; afterGroup: boolea
 
 function findField(env: Env, name: string): Pick<Context, 'field' | 'fieldHint'> {
   if (/^raw\./i.test(name)) {
+    const key = 'raw' + name.slice(3);
+    const type = env.raw.get(key);
+    if (type !== undefined) {
+      if (UNSUPPORTED.has(type)) return { field: null, fieldHint: 'unsupported_field' };
+      return { field: { name: key, type: type as SuggestFieldType }, fieldHint: 'unknown_field' };
+    }
     if (!env.allowRaw) return { field: null, fieldHint: 'raw_not_allowed' };
     return { field: name.length > 4 ? { name, type: 'raw' } : null, fieldHint: 'unknown_field' };
   }
@@ -407,24 +417,28 @@ function wrapGroup(chunk: string): string {
 
 // ---- options ----
 
-/** A whole raw field name, as the parser reads names: raw { "." [A-Za-z_@][A-Za-z0-9_]* }. */
-const RAW_FIELD = /^raw(\.[a-z_@][a-z0-9_]*)+$/i;
-
 function fieldOptions(ctx: Context, env: Env): SuggestOption[] {
   const keyword = ctx.keyword.toLowerCase();
   const starts: SuggestOption[] = [];
   const contains: SuggestOption[] = [];
-  for (const [name, type] of env.list) {
-    if (UNSUPPORTED.has(type) || /^raw\./i.test(name)) continue;
+  // raw. names in the field list are skipped: only rawFields gives a raw field a type.
+  const listed = env.list.filter(([name]) => !/^raw\./i.test(name));
+  for (const [name, type] of [...listed, ...env.raw]) {
+    if (UNSUPPORTED.has(type)) continue;
     const at = name.toLowerCase().indexOf(keyword);
     if (at < 0) continue;
     (at === 0 ? starts : contains).push({ kind: 'field', value: name, detail: type, fieldType: type as SuggestFieldType });
   }
-  const exact = starts.findIndex((o) => o.value.toLowerCase() === keyword);
+  // Raw names are case-sensitive after raw.: raw.x is an exact match for raw.x, not raw.X.
+  const isRaw = /^raw\./i.test(ctx.keyword);
+  const rawKey = 'raw' + ctx.keyword.slice(3);
+  const exact = starts.findIndex((o) => (isRaw ? o.value === rawKey : o.value.toLowerCase() === keyword));
   if (exact > 0) starts.unshift(...starts.splice(exact, 1));
   const options = starts.concat(contains).slice(0, MAX_FIELDS);
   if (!env.allowRaw) return options;
-  if (RAW_FIELD.test(ctx.keyword)) {
+  if (RAW_NAME.test(ctx.keyword)) {
+    // A raw field with a type is already offered as that type.
+    if (env.raw.has('raw' + ctx.keyword.slice(3))) return options;
     options.unshift({ kind: 'field', value: ctx.keyword, code: 'raw_field', detail: DETAIL.raw_field, fieldType: 'raw' });
   } else if (keyword.length < 4 && 'raw.'.startsWith(keyword)) {
     options.push({ kind: 'field', value: 'raw.', code: 'raw_prefix', detail: DETAIL.raw_prefix });
@@ -510,8 +524,14 @@ export function suggest(text: string, caret: number, fields: Fields, options?: S
   switch (ctx.step) {
     case 'field':
       choices = fieldOptions(ctx, env);
-      if (/^raw\./i.test(ctx.keyword) && !env.allowRaw) hints.push(hint('raw_not_allowed'));
-      else if (/^raw\.$/i.test(ctx.keyword)) hints.push(hint('raw_name'));
+      if (/^raw\./i.test(ctx.keyword) && !env.allowRaw) {
+        // Raw fields with a type are allowed even then; the hint is for a name that is not one.
+        const found = findField(env, ctx.keyword);
+        if (found.fieldHint === 'unsupported_field') {
+          if (!choices.length) hints.push(hint('unsupported_field'));
+        }
+        else if (!found.field && !choices.some((o) => /^raw\./i.test(o.value))) hints.push(hint('raw_not_allowed'));
+      } else if (/^raw\.$/i.test(ctx.keyword)) hints.push(hint('raw_name'));
       else if (!choices.length) hints.push(hint(findField(env, ctx.keyword).fieldHint === 'unsupported_field' ? 'unsupported_field' : 'no_field'));
       break;
     case 'operator':
