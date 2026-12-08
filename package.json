@@ -21,6 +21,9 @@
   },
   "private": true,
   "type": "commonjs",
+  "engines": {
+    "node": ">=24"
+  },
   "main": "lib/cjs/index.js",
   "module": "lib/esm/index.js",
   "types": "lib/cjs/index.d.ts",
@@ -40,7 +43,6 @@
   "sideEffects": false,
   "files": [
     "lib",
-    "dist",
     "cql-v3.md"
   ],
   "scripts": {
