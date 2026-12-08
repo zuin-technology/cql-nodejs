@@ -79,7 +79,8 @@ function detailed(kind, value, code, mode) {
 /** The field list and options; a bad type or allowRaw is a TypeError, as in `validate`. */
 function makeEnv(fields, options) {
     (0, validator_js_1.normalizeSchema)(fields !== null && fields !== void 0 ? fields : {});
-    return { list: (0, validator_js_1.fieldEntries)(fields), allowRaw: (0, validator_js_1.allowRawOption)(options) };
+    const allowRaw = (0, validator_js_1.allowRawOption)(options);
+    return { list: (0, validator_js_1.fieldEntries)(fields), allowRaw, raw: (0, validator_js_1.normalizeRawFields)(options === null || options === void 0 ? void 0 : options.rawFields) };
 }
 function assertArgs(text, caret) {
     if (typeof text !== 'string')
@@ -154,6 +155,13 @@ function findSegment(masked) {
 }
 function findField(env, name) {
     if (/^raw\./i.test(name)) {
+        const key = 'raw' + name.slice(3);
+        const type = env.raw.get(key);
+        if (type !== undefined) {
+            if (UNSUPPORTED.has(type))
+                return { field: null, fieldHint: 'unsupported_field' };
+            return { field: { name: key, type: type }, fieldHint: 'unknown_field' };
+        }
         if (!env.allowRaw)
             return { field: null, fieldHint: 'raw_not_allowed' };
         return { field: name.length > 4 ? { name, type: 'raw' } : null, fieldHint: 'unknown_field' };
@@ -313,27 +321,33 @@ function wrapGroup(chunk) {
     return closed ? chunk : `(${chunk})`;
 }
 // ---- options ----
-/** A whole raw field name, as the parser reads names: raw { "." [A-Za-z_@][A-Za-z0-9_]* }. */
-const RAW_FIELD = /^raw(\.[a-z_@][a-z0-9_]*)+$/i;
 function fieldOptions(ctx, env) {
     const keyword = ctx.keyword.toLowerCase();
     const starts = [];
     const contains = [];
-    for (const [name, type] of env.list) {
-        if (UNSUPPORTED.has(type) || /^raw\./i.test(name))
+    // raw. names in the field list are skipped: only rawFields gives a raw field a type.
+    const listed = env.list.filter(([name]) => !/^raw\./i.test(name));
+    for (const [name, type] of [...listed, ...env.raw]) {
+        if (UNSUPPORTED.has(type))
             continue;
         const at = name.toLowerCase().indexOf(keyword);
         if (at < 0)
             continue;
         (at === 0 ? starts : contains).push({ kind: 'field', value: name, detail: type, fieldType: type });
     }
-    const exact = starts.findIndex((o) => o.value.toLowerCase() === keyword);
+    // Raw names are case-sensitive after raw.: raw.x is an exact match for raw.x, not raw.X.
+    const isRaw = /^raw\./i.test(ctx.keyword);
+    const rawKey = 'raw' + ctx.keyword.slice(3);
+    const exact = starts.findIndex((o) => (isRaw ? o.value === rawKey : o.value.toLowerCase() === keyword));
     if (exact > 0)
         starts.unshift(...starts.splice(exact, 1));
     const options = starts.concat(contains).slice(0, MAX_FIELDS);
     if (!env.allowRaw)
         return options;
-    if (RAW_FIELD.test(ctx.keyword)) {
+    if (validator_js_1.RAW_NAME.test(ctx.keyword)) {
+        // A raw field with a type is already offered as that type.
+        if (env.raw.has('raw' + ctx.keyword.slice(3)))
+            return options;
         options.unshift({ kind: 'field', value: ctx.keyword, code: 'raw_field', detail: DETAIL.raw_field, fieldType: 'raw' });
     }
     else if (keyword.length < 4 && 'raw.'.startsWith(keyword)) {
@@ -432,8 +446,16 @@ function suggest(text, caret, fields, options) {
     switch (ctx.step) {
         case 'field':
             choices = fieldOptions(ctx, env);
-            if (/^raw\./i.test(ctx.keyword) && !env.allowRaw)
-                hints.push(hint('raw_not_allowed'));
+            if (/^raw\./i.test(ctx.keyword) && !env.allowRaw) {
+                // Raw fields with a type are allowed even then; the hint is for a name that is not one.
+                const found = findField(env, ctx.keyword);
+                if (found.fieldHint === 'unsupported_field') {
+                    if (!choices.length)
+                        hints.push(hint('unsupported_field'));
+                }
+                else if (!found.field && !choices.some((o) => /^raw\./i.test(o.value)))
+                    hints.push(hint('raw_not_allowed'));
+            }
             else if (/^raw\.$/i.test(ctx.keyword))
                 hints.push(hint('raw_name'));
             else if (!choices.length)
@@ -808,7 +830,9 @@ const ip_js_1 = require("./ip.js");
  *     `raw.x` is the column `raw_x`
  *   - string fields are `String`, number fields numeric, boolean fields `Bool`
  *   - ip fields are `IPv6` (IPv4 addresses stored as ::ffff:a.b.c.d)
- *   - `raw_*` columns are `String`
+ *   - `raw_*` columns are `String`, also for a raw field with a type in
+ *     rawFields: an ip one is read through toIPv6OrNull, a number one through
+ *     toFloat64OrNull, a boolean one is compared as the text true or false
  *   - columns may be Nullable; `EXISTS` is IS NOT NULL
  *
  *   =   equality; several values → IN
@@ -824,12 +848,13 @@ const ip_js_1 = require("./ip.js");
  */
 function toClickHouse(tree, fields, options) {
     const prefix = paramPrefix(options);
-    const errors = (0, validator_js_1.validate)(tree, fields, { allowRaw: options === null || options === void 0 ? void 0 : options.allowRaw });
+    const errors = (0, validator_js_1.validate)(tree, fields, { allowRaw: options === null || options === void 0 ? void 0 : options.allowRaw, rawFields: options === null || options === void 0 ? void 0 : options.rawFields });
     if (errors.length) {
         const e = errors[0];
         throw new errors_js_1.CqlError(e.code, e.start, e.end, e.message, e.suggestion);
     }
     const schema = (0, validator_js_1.normalizeSchema)(fields);
+    const rawSchema = (0, validator_js_1.normalizeRawFields)(options === null || options === void 0 ? void 0 : options.rawFields);
     const names = (0, validator_js_1.fieldNames)(fields);
     const params = {};
     let n = 0;
@@ -854,10 +879,25 @@ function toClickHouse(tree, fields, options) {
     }
     const anyOf = (parts) => (parts.length === 1 ? parts[0] : parts.map((p) => `(${p})`).join(' OR '));
     function convertCompare(node) {
-        const col = column(node.field);
+        var _a;
+        let col = column(node.field);
         const raw = node.field.startsWith('raw.');
-        const type = raw ? 'raw' : schema.get(node.field);
+        // A raw field is untyped ('raw') unless rawFields gives it a type.
+        const type = raw ? (_a = rawSchema.get(node.field)) !== null && _a !== void 0 ? _a : 'raw' : schema.get(node.field);
         const op = node.op;
+        if (raw && type !== 'raw') {
+            // raw_* columns are String: read a typed one as its type (NULL when the text is not one).
+            if (type === 'ip')
+                col = `toIPv6OrNull(${col})`;
+            else if (type === 'number') {
+                const target = `toFloat64OrNull(${col})`;
+                const nums = node.values.map((v) => param(v, 'Float64'));
+                return op === '=' ? equalsAny(target, nums) : `${target} ${op} ${nums[0]}`;
+            }
+            else if (type === 'boolean') {
+                return equalsAny(col, node.values.map((v) => str(String(v))));
+            }
+        }
         if (op === '=~') {
             // match() finds the regex anywhere; CQL regexes must match the whole value.
             // (?s): . also matches a newline, as in OpenSearch.
@@ -870,8 +910,8 @@ function toClickHouse(tree, fields, options) {
                     return cidrCondition(col, p.literal);
                 if (p.like !== null)
                     return `${col} LIKE ${str(p.like)}`;
-                // raw. fields: an IP or CIDR value is a range on the address, otherwise text.
-                if (raw && ((0, ip_js_1.isIP)(p.literal) || (0, ip_js_1.isCidr)(p.literal))) {
+                // Untyped raw. fields: an IP or CIDR value is a range on the address, otherwise text.
+                if (type === 'raw' && ((0, ip_js_1.isIP)(p.literal) || (0, ip_js_1.isCidr)(p.literal))) {
                     return cidrCondition(`toIPv6OrNull(${col})`, p.literal);
                 }
                 return `${col} = ${str(p.literal)}`;
@@ -1060,6 +1100,7 @@ const clickhouse_js_1 = require("./clickhouse.js");
  *   compiler.suggest('host_name ', 10).options; // NOT, =, :, =~, EXISTS
  *
  *   new CqlCompiler(fields, { allowRaw: false }); // only the listed fields, no raw.*
+ *   compiler.setRawFields({ 'raw.original_src': 'ip' }); // check raw.original_src as an ip field
  *
  * No method throws for bad CQL; errors come back in the result. A `cql`
  * that is not a string is a TypeError.
@@ -1067,16 +1108,39 @@ const clickhouse_js_1 = require("./clickhouse.js");
 class CqlCompiler {
     /**
      * @param fields field name → type: string, number, ip, boolean, time or date.
-     *   Names are case-insensitive. `raw.` fields need not be listed (unless allowRaw is false).
+     *   Names are case-insensitive. `raw.` fields need not be listed (unless allowRaw is false);
+     *   give them types with setRawFields.
      * @param options `allowRaw` (default true): false allows only the listed fields
-     * @throws TypeError for an unknown type, a name listed twice or an allowRaw that is not a boolean
-     *   (a mistake in the code, not in a query)
+     * @throws TypeError for an unknown type, a name listed twice, an allowRaw that is not a boolean
+     *   or a rawFields option (a mistake in the code, not in a query)
      */
     constructor(fields, options) {
+        /** The types set by setRawFields, keyed with `raw.` in lowercase. */
+        this.raw = new Map();
+        if ((options === null || options === void 0 ? void 0 : options.rawFields) !== undefined) {
+            throw new TypeError('rawFields is set with setRawFields, not when creating the CqlCompiler');
+        }
         this.fields = (0, validator_js_1.normalizeSchema)(fields);
         this.source = new Map((0, validator_js_1.fieldEntries)(fields));
         // Not writable from JS either: a strict compiler must stay strict.
         Object.defineProperty(this, 'allowRaw', { value: (0, validator_js_1.allowRawOption)(options), enumerable: true });
+    }
+    /**
+     * Give types to `raw.` fields, e.g. `{ 'raw.original_src': 'ip' }`: a listed raw
+     * field is then checked, converted and suggested as a field of that type, and
+     * may be used even when allowRaw is false. Each call replaces the whole list
+     * set before (nothing is kept from it); null or `{}` clears it. Names are
+     * `raw.` (any case) plus the field name, which is case-sensitive.
+     * @throws TypeError when rawFields is not an object or a Map (an array is not one), for a
+     *   name that is not a raw field, an unknown type or a name listed twice; the list set
+     *   before is then kept
+     */
+    setRawFields(rawFields) {
+        this.raw = (0, validator_js_1.normalizeRawFields)(rawFields);
+    }
+    /** A copy of the types set by setRawFields, keyed with `raw.` in lowercase; changing it has no effect. */
+    get rawFields() {
+        return new Map(this.raw);
     }
     /**
      * CQL → AST, with every error found. Does not throw for bad CQL.
@@ -1092,7 +1156,7 @@ class CqlCompiler {
                 return { ok: false, ast: null, errors: [e.toJSON()] };
             throw e;
         }
-        const errors = (0, validator_js_1.validate)(ast, this.source, { source: cql, allowRaw: this.allowRaw });
+        const errors = (0, validator_js_1.validate)(ast, this.source, { source: cql, allowRaw: this.allowRaw, rawFields: this.raw });
         return errors.length ? { ok: false, ast, errors } : { ok: true, ast, errors };
     }
     convert(cql, target, options) {
@@ -1105,7 +1169,10 @@ class CqlCompiler {
         if ((options === null || options === void 0 ? void 0 : options.allowRaw) !== undefined) {
             throw new TypeError('allowRaw is set when creating the CqlCompiler, not per convert call');
         }
-        const opts = { ...options, allowRaw: this.allowRaw };
+        if ((options === null || options === void 0 ? void 0 : options.rawFields) !== undefined) {
+            throw new TypeError('rawFields is set with setRawFields, not per convert call');
+        }
+        const opts = { ...options, allowRaw: this.allowRaw, rawFields: this.raw };
         if (target === 'clickhouse') {
             if (opts.alert)
                 throw new TypeError('alert mode is not supported for ClickHouse yet');
@@ -1125,19 +1192,19 @@ class CqlCompiler {
      * @throws TypeError for a non-string text or a caret outside it
      */
     suggest(cql, caret) {
-        return (0, autocomplete_js_1.suggest)(cql, caret, this.source, { allowRaw: this.allowRaw });
+        return (0, autocomplete_js_1.suggest)(cql, caret, this.source, { allowRaw: this.allowRaw, rawFields: this.raw });
     }
     /** Insert an option `suggest` returned for the same text and caret. */
     applySuggestion(cql, caret, option) {
-        return (0, autocomplete_js_1.applySuggestion)(cql, caret, this.source, option, { allowRaw: this.allowRaw });
+        return (0, autocomplete_js_1.applySuggestion)(cql, caret, this.source, option, { allowRaw: this.allowRaw, rawFields: this.raw });
     }
     /** For Enter in a value: close it and move on to AND/OR. Null when not after a value. */
     finishValue(cql, caret) {
-        return (0, autocomplete_js_1.finishValue)(cql, caret, this.source, { allowRaw: this.allowRaw });
+        return (0, autocomplete_js_1.finishValue)(cql, caret, this.source, { allowRaw: this.allowRaw, rawFields: this.raw });
     }
     /** For a typed character: auto-closing pairs and value lists. Null to type it as usual. See `typeChar` in README. */
     typeChar(cql, caret, ch) {
-        return (0, autocomplete_js_1.typeChar)(cql, caret, this.source, ch, { allowRaw: this.allowRaw });
+        return (0, autocomplete_js_1.typeChar)(cql, caret, this.source, ch, { allowRaw: this.allowRaw, rawFields: this.raw });
     }
     /**
      * The query over several lines (see `format`), or null when it has a syntax error.
@@ -1335,10 +1402,11 @@ const highlight_js_1 = require("./highlight.js");
 Object.defineProperty(exports, "highlight", { enumerable: true, get: function () { return highlight_js_1.highlight; } });
 /**
  * Parse and validate in one call. Never throws for bad CQL. (CqlCompiler#parse does the same with a fixed mapping.)
- * `allowRaw: false` allows only listed fields (see ValidateOptions).
+ * `allowRaw: false` allows only listed fields; `rawFields` gives types to `raw.` fields (see ValidateOptions).
  */
 function check(input, fields, options) {
     const allowRaw = (0, validator_js_1.allowRawOption)(options);
+    const rawFields = (0, validator_js_1.normalizeRawFields)(options === null || options === void 0 ? void 0 : options.rawFields); // a bad list throws even when the CQL does not parse
     let tree;
     try {
         tree = (0, parser_js_1.parse)(input);
@@ -1348,7 +1416,7 @@ function check(input, fields, options) {
             return { ok: false, tree: null, errors: [e.toJSON()] };
         throw e;
     }
-    const errors = (0, validator_js_1.validate)(tree, fields, { source: input, allowRaw });
+    const errors = (0, validator_js_1.validate)(tree, fields, { source: input, allowRaw, rawFields });
     return errors.length ? { ok: false, tree, errors } : { ok: true, tree, errors };
 }
 
@@ -1742,11 +1810,13 @@ const isTerm = (p) => 'term' in p;
  *
  * A `raw.` field has no known type; its operators map as above (`:` with
  * a `*` → wildcard, otherwise term, so an IP or CIDR works on an ip field).
+ * A type from rawFields only changes which queries are valid: the clauses
+ * are the same, as the index mapping decides how raw_x is matched.
  *
  * The tree is validated first; an invalid tree throws the first CqlError.
  */
 function toOpenSearch(tree, fields, options) {
-    const errors = (0, validator_js_1.validate)(tree, fields, { allowRaw: options === null || options === void 0 ? void 0 : options.allowRaw });
+    const errors = (0, validator_js_1.validate)(tree, fields, { allowRaw: options === null || options === void 0 ? void 0 : options.allowRaw, rawFields: options === null || options === void 0 ? void 0 : options.rawFields });
     if (errors.length) {
         const e = errors[0];
         throw new errors_js_1.CqlError(e.code, e.start, e.end, e.message, e.suggestion);
@@ -2852,9 +2922,10 @@ function negation(item, pad, unit) {
 "lib/cjs/validator.js": function (module, exports, require) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.MAX_SUGGESTIONS = void 0;
+exports.MAX_SUGGESTIONS = exports.RAW_NAME = void 0;
 exports.fieldEntries = fieldEntries;
 exports.normalizeSchema = normalizeSchema;
+exports.normalizeRawFields = normalizeRawFields;
 exports.fieldNames = fieldNames;
 exports.allowRawOption = allowRawOption;
 exports.validate = validate;
@@ -2878,8 +2949,8 @@ const COMPARE_OPS = new Set(['>', '>=', '<', '<=']);
 /** A plain decimal written in quotes, which can be fixed by removing them. */
 const looksNumeric = (s) => /^-?\d+(\.\d{1,20})?$/.test(s) && Math.abs(Number(s)) <= Number.MAX_SAFE_INTEGER;
 /**
- * `raw.` fields have no known type: every operator is allowed, and each value
- * only has to fit the operator (cql-v3.md decision 9). `:` takes any
+ * `raw.` fields have no known type (unless rawFields gives one): every operator
+ * is allowed, and each value only has to fit the operator (cql-v3.md decision 9). `:` takes any
  * string: a wildcard pattern on a text field, an IP or CIDR on an ip field.
  */
 const RAW_RULES = {
@@ -2910,14 +2981,43 @@ function normalizeSchema(fields) {
     const entries = fieldEntries(fields);
     const schema = new Map();
     for (const [name, type] of entries) {
-        if (typeof type !== 'string' || (!own(RULES, type) && !UNSUPPORTED_TYPES.has(type))) {
-            throw new TypeError(`Unknown field type "${String(type)}" for "${name}"; use string, number, ip, boolean, time or date`);
-        }
+        assertFieldType(name, type);
         const key = name.toLowerCase();
         if (schema.has(key)) {
             throw new TypeError(`Field "${name}" is listed twice (names are case-insensitive)`);
         }
-        // raw. fields are not looked up here: they have no type (see RAW_RULES).
+        // raw. fields are not looked up here: their types come from rawFields (see normalizeRawFields).
+        schema.set(key, type);
+    }
+    return schema;
+}
+function assertFieldType(name, type) {
+    if (typeof type !== 'string' || (!own(RULES, type) && !UNSUPPORTED_TYPES.has(type))) {
+        throw new TypeError(`Unknown field type "${String(type)}" for "${name}"; use string, number, ip, boolean, time or date`);
+    }
+}
+/** A whole raw field name, as the parser reads names: raw { "." [A-Za-z_@][A-Za-z0-9_]* }. */
+exports.RAW_NAME = /^raw(\.[A-Za-z_@][A-Za-z0-9_]*)+$/i;
+/**
+ * The types given for `raw.` fields, keyed as the parser writes the name:
+ * `raw.` in lowercase, the rest as given (it is case-sensitive). Throws a
+ * TypeError for a name that is not a raw field, an unknown type, or a name
+ * listed twice. A null or empty list declares nothing.
+ */
+function normalizeRawFields(rawFields) {
+    if (rawFields !== undefined && rawFields !== null && (typeof rawFields !== 'object' || Array.isArray(rawFields))) {
+        throw new TypeError(`rawFields must be an object or a Map, not ${Array.isArray(rawFields) ? 'an array' : String(rawFields)}`);
+    }
+    const schema = new Map();
+    for (const [name, type] of fieldEntries(rawFields)) {
+        if (typeof name !== 'string' || !exports.RAW_NAME.test(name)) {
+            throw new TypeError(`"${String(name)}" is not a raw field; rawFields names start with raw., e.g. raw.original_src`);
+        }
+        assertFieldType(name, type);
+        const key = 'raw' + name.slice(3);
+        if (schema.has(key)) {
+            throw new TypeError(`Raw field "${name}" is listed twice (only the raw. prefix is case-insensitive)`);
+        }
         schema.set(key, type);
     }
     return schema;
@@ -2951,6 +3051,7 @@ function allowRawOption(options) {
 function validate(tree, fields, options) {
     const schema = normalizeSchema(fields);
     const allowRaw = allowRawOption(options);
+    const rawSchema = normalizeRawFields(options === null || options === void 0 ? void 0 : options.rawFields);
     const source = options === null || options === void 0 ? void 0 : options.source;
     const chars = typeof source === 'string' ? Array.from(source) : null;
     const errors = [];
@@ -2970,15 +3071,22 @@ function validate(tree, fields, options) {
     function fieldType(node) {
         var _a;
         const loc = (_a = node.fieldLoc) !== null && _a !== void 0 ? _a : node;
-        // raw.* may name fields the system does not list; their type is unknown, whatever
-        // the field list says, so values are checked against the operator only.
+        // raw.* may name fields the system does not list; unless rawFields gives a type,
+        // it is unknown, whatever the field list says, so values are checked against
+        // the operator only.
+        let type;
         if (node.field.startsWith('raw.')) {
-            if (allowRaw)
-                return 'raw';
-            report('raw_not_allowed', loc, `不能用 raw. 欄位 ${node.field}，只能用系統提供的欄位`);
-            return null;
+            type = rawSchema.get(node.field);
+            if (type === undefined) {
+                if (allowRaw)
+                    return 'raw';
+                report('raw_not_allowed', loc, `不能用 raw. 欄位 ${node.field}，只能用系統提供的欄位`);
+                return null;
+            }
         }
-        const type = schema.get(node.field);
+        else {
+            type = schema.get(node.field);
+        }
         if (type === undefined) {
             report('unknown_field', loc, allowRaw
                 ? `不認得的欄位 ${node.field}；系統沒有提供的欄位請用 raw. 前綴`
@@ -2991,7 +3099,8 @@ function validate(tree, fields, options) {
         }
         return type;
     }
-    function checkValue(node, kind, value, loc) {
+    /** `untyped`: a raw. field with no type in rawFields, so only the operator decides. */
+    function checkValue(node, kind, value, loc, untyped) {
         // : keeps strings in escaped pattern form; show the text as the user means it.
         const shown = (v) => (node.op === ':' ? v.replace(/\\(.)/gu, '$1') : v);
         switch (kind) {
@@ -3002,7 +3111,7 @@ function validate(tree, fields, options) {
                     // Quote the text as written: 007 must stay 007, not become 7.
                     const written = chars ? chars.slice(loc.start - 1, loc.end).join('') : String(value);
                     // On a raw. field the type is unknown; only the operator needs a string.
-                    const message = !node.field.startsWith('raw.') ? '字串欄位的值要加雙引號'
+                    const message = !untyped ? '字串欄位的值要加雙引號'
                         : kind === 'regex' ? 'Regex 要加雙引號'
                             : ': 的值要加雙引號（萬用字元、IP 或網段）';
                     report('value_type', loc, message, replace(loc, (0, quote_js_1.quoteText)(written)));
@@ -3106,7 +3215,7 @@ function validate(tree, fields, options) {
             report('operator_not_allowed', node.opLoc, message);
             return;
         }
-        node.values.forEach((v, i) => checkValue(node, kind, v, node.valueLocs[i]));
+        node.values.forEach((v, i) => checkValue(node, kind, v, node.valueLocs[i], type === 'raw'));
     }
     function walk(node) {
         switch (node.type) {

@@ -1,4 +1,4 @@
-import { fieldNames, normalizeSchema, validate } from './validator.js';
+import { fieldNames, normalizeRawFields, normalizeSchema, validate } from './validator.js';
 import { CqlError } from './errors.js';
 import { isCidr, isIP } from './ip.js';
 import type { CompareNode, Fields, Node, Value } from './types.js';
@@ -23,6 +23,8 @@ export interface ClickHouseOptions {
   paramPrefix?: string;
   /** Allow `raw.` fields (default true); see ValidateOptions. */
   allowRaw?: boolean;
+  /** Types for some `raw.` fields; see ValidateOptions. */
+  rawFields?: Fields | null;
 }
 
 /**
@@ -33,7 +35,9 @@ export interface ClickHouseOptions {
  *     `raw.x` is the column `raw_x`
  *   - string fields are `String`, number fields numeric, boolean fields `Bool`
  *   - ip fields are `IPv6` (IPv4 addresses stored as ::ffff:a.b.c.d)
- *   - `raw_*` columns are `String`
+ *   - `raw_*` columns are `String`, also for a raw field with a type in
+ *     rawFields: an ip one is read through toIPv6OrNull, a number one through
+ *     toFloat64OrNull, a boolean one is compared as the text true or false
  *   - columns may be Nullable; `EXISTS` is IS NOT NULL
  *
  *   =   equality; several values → IN
@@ -49,12 +53,13 @@ export interface ClickHouseOptions {
  */
 export function toClickHouse(tree: Node, fields: Fields, options?: ClickHouseOptions | null): ClickHouseQuery {
   const prefix = paramPrefix(options);
-  const errors = validate(tree, fields, { allowRaw: options?.allowRaw });
+  const errors = validate(tree, fields, { allowRaw: options?.allowRaw, rawFields: options?.rawFields });
   if (errors.length) {
     const e = errors[0];
     throw new CqlError(e.code, e.start, e.end, e.message, e.suggestion);
   }
   const schema = normalizeSchema(fields);
+  const rawSchema = normalizeRawFields(options?.rawFields);
   const names = fieldNames(fields);
   const params: ClickHouseQuery['params'] = {};
   let n = 0;
@@ -83,10 +88,23 @@ export function toClickHouse(tree: Node, fields: Fields, options?: ClickHouseOpt
   const anyOf = (parts: string[]): string => (parts.length === 1 ? parts[0] : parts.map((p) => `(${p})`).join(' OR '));
 
   function convertCompare(node: CompareNode): string {
-    const col = column(node.field);
+    let col = column(node.field);
     const raw = node.field.startsWith('raw.');
-    const type = raw ? 'raw' : schema.get(node.field);
+    // A raw field is untyped ('raw') unless rawFields gives it a type.
+    const type = raw ? rawSchema.get(node.field) ?? 'raw' : schema.get(node.field);
     const op = node.op;
+
+    if (raw && type !== 'raw') {
+      // raw_* columns are String: read a typed one as its type (NULL when the text is not one).
+      if (type === 'ip') col = `toIPv6OrNull(${col})`;
+      else if (type === 'number') {
+        const target = `toFloat64OrNull(${col})`;
+        const nums = node.values.map((v) => param(v as number, 'Float64'));
+        return op === '=' ? equalsAny(target, nums) : `${target} ${op} ${nums[0]}`;
+      } else if (type === 'boolean') {
+        return equalsAny(col, node.values.map((v) => str(String(v))));
+      }
+    }
 
     if (op === '=~') {
       // match() finds the regex anywhere; CQL regexes must match the whole value.
@@ -99,8 +117,8 @@ export function toClickHouse(tree: Node, fields: Fields, options?: ClickHouseOpt
         const p = pattern(v as string);
         if (type === 'ip') return cidrCondition(col, p.literal);
         if (p.like !== null) return `${col} LIKE ${str(p.like)}`;
-        // raw. fields: an IP or CIDR value is a range on the address, otherwise text.
-        if (raw && (isIP(p.literal) || isCidr(p.literal))) {
+        // Untyped raw. fields: an IP or CIDR value is a range on the address, otherwise text.
+        if (type === 'raw' && (isIP(p.literal) || isCidr(p.literal))) {
           return cidrCondition(`toIPv6OrNull(${col})`, p.literal);
         }
         return `${col} = ${str(p.literal)}`;

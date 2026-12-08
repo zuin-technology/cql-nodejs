@@ -1,6 +1,7 @@
 import { CqlError } from './errors.js';
 import { parse } from './parser.js';
-import { allowRawOption, validate } from './validator.js';
+import { allowRawOption, normalizeRawFields, validate } from './validator.js';
+import type { ValidateOptions } from './validator.js';
 import { stringify, format } from './stringify.js';
 import { quote } from './quote.js';
 import { checkRegex } from './regex-check.js';
@@ -30,10 +31,15 @@ export type CheckResult =
 
 /**
  * Parse and validate in one call. Never throws for bad CQL. (CqlCompiler#parse does the same with a fixed mapping.)
- * `allowRaw: false` allows only listed fields (see ValidateOptions).
+ * `allowRaw: false` allows only listed fields; `rawFields` gives types to `raw.` fields (see ValidateOptions).
  */
-export function check(input: string, fields: Fields, options?: { allowRaw?: boolean } | null): CheckResult {
+export function check(
+  input: string,
+  fields: Fields,
+  options?: Pick<ValidateOptions, 'allowRaw' | 'rawFields'> | null,
+): CheckResult {
   const allowRaw = allowRawOption(options);
+  const rawFields = normalizeRawFields(options?.rawFields); // a bad list throws even when the CQL does not parse
   let tree: Node;
   try {
     tree = parse(input);
@@ -41,7 +47,7 @@ export function check(input: string, fields: Fields, options?: { allowRaw?: bool
     if (e instanceof CqlError) return { ok: false, tree: null, errors: [e.toJSON()] };
     throw e;
   }
-  const errors = validate(tree, fields, { source: input, allowRaw });
+  const errors = validate(tree, fields, { source: input, allowRaw, rawFields });
   return errors.length ? { ok: false, tree, errors } : { ok: true, tree, errors };
 }
 
