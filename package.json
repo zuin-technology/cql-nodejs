@@ -1,5 +1,5 @@
 {
-  "name": "@reflective-technology/cql",
+  "name": "@zuin-technology/cql",
   "version": "1.0.0",
   "description": "CQL v3 parser, validator, and OpenSearch / ClickHouse converter",
   "license": "MIT",
@@ -11,13 +11,13 @@
     "opensearch",
     "clickhouse"
   ],
-  "homepage": "https://github.com/reflective-technology/cql-nodejs",
+  "homepage": "https://github.com/zuin-technology/cql-nodejs",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/reflective-technology/cql-nodejs.git"
+    "url": "git+https://github.com/zuin-technology/cql-nodejs.git"
   },
   "bugs": {
-    "url": "https://github.com/reflective-technology/cql-nodejs/issues"
+    "url": "https://github.com/zuin-technology/cql-nodejs/issues"
   },
   "private": true,
   "type": "commonjs",
