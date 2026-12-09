@@ -20,13 +20,18 @@ test('the field-list check in index.html accepts the default fields and refuses 
   assert.throws(() => run({ a: 'keyword' }), /Unknown field type/);
 });
 
-test('index.html examples are all valid and convert to OpenSearch', () => {
+test('index.html examples are all valid', () => {
   const examples = literal('EXAMPLES');
   assert.ok(examples.length > 0);
-  for (const q of examples) {
-    const r = cql.check(q, FIELDS);
-    assert.deepEqual(r.errors, [], q);
-    cql.toOpenSearch(r.tree, FIELDS, { alert: true });
+  for (const q of examples) assert.deepEqual(cql.check(q, FIELDS).errors, [], q);
+});
+
+test('index.html only calls what the package has', () => {
+  const compiler = new cql.CqlCompiler({});
+  const called = [...html.matchAll(/\b(CQL|compiler)\.([A-Za-z]+)\(/g)].map((m) => [m[1], m[2]]);
+  assert.ok(called.length > 0);
+  for (const [owner, name] of called) {
+    assert.equal(typeof (owner === 'CQL' ? cql : compiler)[name], 'function', `${owner}.${name}`);
   }
 });
 

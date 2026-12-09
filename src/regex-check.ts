@@ -191,7 +191,7 @@ export function checkRegex(regex: string): RegexError | null {
         continue;
       }
       case '(':
-        if (cs[i + 1] === '?') return { index: i, length: 2, message: '不支援 (?…) 語法，例如 (?i)、(?=…)；不分大小寫請寫成 [Bb][Rr]…' };
+        if (cs[i + 1] === '?') return { index: i, length: 2, message: '不支援 (?…) 語法，例如 (?i)、(?=…)；不分大小寫請寫成 [Jj][Oo]…' };
         groups.push(i);
         sizes.push(1);
         altEmpty = true;

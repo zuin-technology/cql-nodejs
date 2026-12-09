@@ -682,7 +682,7 @@ export function finishValue(text: string, caret: number, fields: Fields, options
   }
   if (isList && !maskQuotes(text.slice(ctx.valueStart, pos)).masked.includes(')')) {
     const close = skipSpaces(text, pos);
-    // More values after the caret, e.g. ("brian|", "wayne"): not the end of the value.
+    // More values after the caret, e.g. ("john|", "jane"): not the end of the value.
     if (close < text.length && text[close] !== ')') return null;
     // Where the last item ends: (1, 2 |  ->  the ")" goes right after 2.
     let end = pos;

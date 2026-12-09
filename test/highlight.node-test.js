@@ -22,14 +22,14 @@ test('fields, operators, values, keywords and punctuation', () => {
 });
 
 test('invalid: unquoted strings where a value goes, and characters CQL does not use', () => {
-  assert.deepEqual(kinds('host_name = brian'), ['host_name:field', '=:operator', 'brian:invalid']);
+  assert.deepEqual(kinds('host_name = john'), ['host_name:field', '=:operator', 'john:invalid']);
   assert.deepEqual(kinds('a != 1'), ['a:field', '!:invalid', '=:operator', '1:number']);
   assert.deepEqual(kinds("host_name = 'a'"), ['host_name:field', '=:operator', "':invalid", 'a:invalid', "':invalid"]);
 });
 
 test('field names with and/or segments and keywords inside strings stay what they are', () => {
   assert.deepEqual(kinds('raw.or = "AND"'), ['raw.or:field', '=:operator', '"AND":string']);
-  assert.deepEqual(kinds('alert.alert_subject : "*x*"'), ['alert.alert_subject:field', '::operator', '"*x*":string']);
+  assert.deepEqual(kinds('doc.subject : "*x*"'), ['doc.subject:field', '::operator', '"*x*":string']);
 });
 
 test('half-typed text: open strings and escapes', () => {

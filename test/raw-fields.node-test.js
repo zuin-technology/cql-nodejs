@@ -5,7 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const cql = require('..');
-const { CqlCompiler, check, parse, validate, toOpenSearch, toClickHouse, suggest } = cql;
+const { CqlCompiler, check, parse, validate, fieldResolver, suggest } = cql;
 
 const F = { host_name: 'string' };
 const codes = (r) => r.errors.map((e) => e.code);
@@ -134,7 +134,6 @@ test('raw fields with a type may be used when allowRaw is false; other raw field
   strict.setRawFields({ 'raw.x': 'string' });
   assert.equal(strict.parse('raw.x = "a"').ok, true);
   assert.deepEqual(codes(strict.parse('raw.y = "a"')), ['raw_not_allowed']);
-  assert.equal(strict.convert('raw.x = "a"', 'clickhouse').ok, true);
   assert.equal(check('raw.x = "a"', F, { allowRaw: false, rawFields: { 'raw.x': 'string' } }).ok, true);
 });
 
@@ -144,61 +143,12 @@ test('raw. names in the field list still give no type', () => {
   assert.equal(suggest('raw.x ', 6, { 'raw.x': 'ip' }).field.type, 'raw');
 });
 
-test('rawFields is set on the compiler, not per convert call', () => {
-  const c = new CqlCompiler(F);
-  assert.throws(() => c.convert('host_name = "a"', 'opensearch', { rawFields: {} }), /setRawFields/);
-  assert.throws(() => c.convert('host_name = "a"', 'clickhouse', { rawFields: null }), /setRawFields/);
-  assert.equal(c.convert('host_name = "a"', 'clickhouse', { rawFields: undefined }).ok, true);
-});
-
-test('validate, check and the converters take rawFields as an option', () => {
+test('validate and check take rawFields as an option', () => {
   const rawFields = { 'raw.src': 'ip' };
   const tree = parse('raw.src : "a*"');
   assert.deepEqual(validate(tree, F).length, 0);
   assert.deepEqual(validate(tree, F, { rawFields }).map((e) => e.code), ['invalid_cidr']);
   assert.equal(check('raw.src : "a*"', F, { rawFields }).ok, false);
-  assert.throws(() => toOpenSearch(tree, F, { rawFields }), (e) => e.code === 'invalid_cidr');
-  assert.throws(() => toClickHouse(tree, F, { rawFields }), (e) => e.code === 'invalid_cidr');
-});
-
-test('ClickHouse reads a typed raw_* String column as its type', () => {
-  const c = new CqlCompiler(F);
-  c.setRawFields({ 'raw.src': 'ip', 'raw.port': 'number', 'raw.ok': 'boolean', 'raw.name': 'string' });
-  const ch = (q) => c.convert(q, 'clickhouse').query;
-  assert.deepEqual(ch('raw.src = ("1.1.1.1", "::1")'), {
-    sql: '(toIPv6OrNull(`raw_src`) IN (toIPv6({p0:String}), toIPv6({p1:String})))',
-    params: { p0: '1.1.1.1', p1: '::1' },
-  });
-  assert.deepEqual(ch('raw.src : "10.0.0.0/8"'), {
-    sql: '(toIPv6OrNull(`raw_src`) BETWEEN toIPv6({p0:String}) AND toIPv6({p1:String}))',
-    params: { p0: '10.0.0.0', p1: '10.255.255.255' },
-  });
-  assert.equal(ch('raw.src : "1.1.1.1"').sql, '(toIPv6OrNull(`raw_src`) = toIPv6({p0:String}))');
-  assert.equal(ch('raw.src < "10.0.0.5"').sql, '(toIPv6OrNull(`raw_src`) < toIPv6({p0:String}))');
-  assert.deepEqual(ch('raw.port = (80, 1.5)'), {
-    sql: '(toFloat64OrNull(`raw_port`) IN ({p0:Float64}, {p1:Float64}))',
-    params: { p0: 80, p1: 1.5 },
-  });
-  assert.deepEqual(ch('raw.port >= -1'), { sql: '(toFloat64OrNull(`raw_port`) >= {p0:Float64})', params: { p0: -1 } });
-  assert.deepEqual(ch('raw.ok = (true, false)'), { sql: '(`raw_ok` IN ({p0:String}, {p1:String}))', params: { p0: 'true', p1: 'false' } });
-  // A string raw field is text: an IP or CIDR value is not an address range.
-  assert.deepEqual(ch('raw.name : "10.0.0.0/8"'), { sql: '(`raw_name` = {p0:String})', params: { p0: '10.0.0.0/8' } });
-  assert.deepEqual(ch('raw.name : "a*"'), { sql: '(`raw_name` LIKE {p0:String})', params: { p0: 'a%' } });
-  assert.deepEqual(ch('raw.name =~ "a.*"').sql, '(match(`raw_name`, {p0:String}))');
-  // EXISTS and NOT keep the column itself.
-  assert.equal(ch('(NOT raw.src EXISTS)').sql, '(NOT ifNull((`raw_src` IS NOT NULL), 0))');
-  assert.equal(ch('(NOT raw.src = "1.1.1.1")').sql, '(NOT ifNull((toIPv6OrNull(`raw_src`) = toIPv6({p0:String})), 0))');
-});
-
-test('OpenSearch clauses do not change with the type', () => {
-  const typed = new CqlCompiler(F);
-  typed.setRawFields({ 'raw.src': 'ip', 'raw.port': 'number' });
-  const untyped = new CqlCompiler(F);
-  for (const q of ['raw.src : "10.0.0.0/8"', 'raw.src = "1.1.1.1"', 'raw.port >= 80', 'raw.port = (1, 2)', 'raw.src EXISTS']) {
-    assert.deepEqual(typed.convert(q, 'opensearch').query, untyped.convert(q, 'opensearch').query, q);
-  }
-  assert.deepEqual(typed.convert('raw.src : "10.0.0.0/8"', 'opensearch', { alert: true }).query,
-    untyped.convert('raw.src : "10.0.0.0/8"', 'opensearch', { alert: true }).query);
 });
 
 test('autocomplete offers typed raw fields with their type, operators and hints', () => {
@@ -249,13 +199,12 @@ test('an array or a function is not a rawFields list', () => {
   assert.throws(() => c.setRawFields(() => 1), TypeError);
 });
 
-test('the converters take rawFields as a plain object, prefix in any case', () => {
+test('validate and fieldResolver take rawFields as a plain object, prefix in any case', () => {
   const rawFields = { 'RAW.port': 'number', 'raw.src': 'ip' };
-  assert.deepEqual(toClickHouse(parse('(raw.port > 1) AND (raw.src = "::1")'), F, { rawFields, paramPrefix: 'q' }), {
-    sql: '((toFloat64OrNull(`raw_port`) > {q0:Float64}) AND (toIPv6OrNull(`raw_src`) = toIPv6({q1:String})))',
-    params: { q0: 1, q1: '::1' },
-  });
-  assert.deepEqual(toOpenSearch(parse('raw.port > 1'), F, { rawFields }), { range: { raw_port: { gt: 1 } } });
+  assert.deepEqual(validate(parse('(raw.port > 1) AND (raw.src = "::1")'), F, { rawFields }), []);
+  assert.deepEqual(validate(parse('raw.port > "::1"'), F, { rawFields }).map((e) => e.code), ['value_type']);
+  const field = fieldResolver(F, { rawFields });
+  assert.deepEqual([field('raw.port').type, field('raw.src').type, field('raw.other').type], ['number', 'ip', null]);
 });
 
 test('autocomplete: raw names that differ only in case are two fields; the exact one comes first', () => {

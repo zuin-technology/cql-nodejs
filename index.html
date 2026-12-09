@@ -63,9 +63,6 @@
   #fieldsErr { color: var(--err); font-size: 13px; min-height: 1em; margin-top: 4px; }
   details summary { cursor: pointer; color: var(--muted); font-size: 14px; font-weight: 600; }
   details[open] summary { margin-bottom: 8px; }
-  .opts { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; font-size: 13px; color: var(--muted); margin-bottom: 8px; }
-  .opts label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
-  #osOut { max-height: 520px; }
   .qwrap { position: relative; }
   .qwrap #query { display: block; }
   /* Syntax highlighting: the textarea's text is transparent over a colored copy (.hl) behind it. */
@@ -114,7 +111,7 @@
 <body>
 <main>
   <h1>CQL v3 驗證器</h1>
-  <p class="sub">邊打邊檢查：先解析語法，再用右邊的欄位清單檢查型別，正確時轉成 OpenSearch 查詢。規則見 cql-v3.md。</p>
+  <p class="sub">邊打邊檢查：先解析語法，再用右邊的欄位清單檢查型別。規則見 cql-v3.md。</p>
 
   <div class="grid">
     <div>
@@ -139,18 +136,6 @@
           <pre id="preview"></pre>
         </div>
         <ul id="errors" class="errors"></ul>
-      </section>
-
-      <section id="osWrap" hidden>
-        <div class="row">
-          <h2>OpenSearch 查詢</h2>
-          <button id="copyOs" type="button">複製</button>
-        </div>
-        <div class="opts">
-          <label><input type="checkbox" id="alertMode"> 查詢 alert index（<code>alert.</code> 是根欄位，其他欄位在 <code>matches_values</code> 的 nested 裡）</label>
-        </div>
-        <pre id="osOut"></pre>
-        <p class="meta">只有查詢完全正確時才會產生。字串欄位假設是 keyword、IP 欄位是 ip，<code>raw.x</code> 對應 <code>raw_x</code>。</p>
       </section>
 
       <section id="outWrap" hidden>
@@ -205,20 +190,20 @@
     dest_port: 'number', bytes_in: 'number', http_method: 'string', uri_path: 'string',
     uri_query: 'string', http_user_agent: 'string', http_referrer: 'string',
     x_forwarded_for: 'string', process_path: 'string', x: 'string',
-    'alert.alert_subject': 'string', 'alert.severity': 'string', timestamp: 'time'
+    'doc.subject': 'string', 'doc.severity': 'string', timestamp: 'time'
   };
 
   var EXAMPLES = [
-    'host_name = "brian"',
-    'host_name : "brian*"',
-    'host_name : "brian\\**"',
+    'host_name = "john"',
+    'host_name : "john*"',
+    'host_name : "john\\**"',
     'host_name =~ "web[0-9]+"',
     'uri_path =~ ".*\\.php.*"',
     'process_path = "C:\\\\Windows\\\\System32\\\\cmd.exe"',
-    '(host_name = "brian") AND (status = 404)',
-    '((host_name = "brian") OR (host_name = "wayne")) AND (status = 404)',
+    '(host_name = "john") AND (status = 404)',
+    '((host_name = "john") OR (host_name = "jane")) AND (status = 404)',
     '(status = (401, 403, 404)) AND (NOT src : "192.168.0.0/16")',
-    '(host_name = ("brian", "wayne")) AND (uri_path : "*/login*") AND (status = 401)',
+    '(host_name = ("john", "jane")) AND (uri_path : "*/login*") AND (status = 401)',
     '(bytes_in >= 100) AND (bytes_in <= 500)',
     '(NOT src = "1.1.1.1")',
     '((NOT src = "1.1.1.1") AND (status = 404))',
@@ -226,7 +211,7 @@
     '(NOT x_forwarded_for EXISTS)',
     '(raw.port > 1024) AND (raw.path : "/api/*")',
     'raw.Custom_Field = "abc"',
-    '(alert.alert_subject : "*brute*") AND (src = "192.168.1.65")'
+    '(doc.subject : "*brute*") AND (src = "192.168.1.65")'
   ];
 
   /** Types offered for a custom raw field (time and date are not supported in queries). */
@@ -384,7 +369,6 @@
     $('errors').textContent = '';
     $('previewWrap').hidden = true;
     $('outWrap').hidden = true;
-    $('osWrap').hidden = true;
 
     if (!text.trim()) {
       status.className = 'status idle';
@@ -422,9 +406,6 @@
     if (errors.length === 0) {
       status.className = 'status ok';
       status.textContent = '✓ 正確';
-      var query = compiler.convert(text, 'opensearch', { alert: $('alertMode').checked }).query;
-      $('osOut').textContent = JSON.stringify({ query: query }, null, 2);
-      $('osWrap').hidden = false;
       return;
     }
     status.className = 'status bad';
@@ -851,23 +832,6 @@
     store('cql.autocomplete', acOn.checked ? '1' : '0');
     $('acKeys').hidden = !acOn.checked;
     acHide();
-  });
-  $('alertMode').checked = load('cql.alertMode') === '1';
-  $('alertMode').addEventListener('change', function () {
-    store('cql.alertMode', $('alertMode').checked ? '1' : '0');
-    run();
-  });
-  $('copyOs').addEventListener('click', function () {
-    var btn = $('copyOs');
-    function done(ok) {
-      btn.textContent = ok ? '已複製' : '複製失敗';
-      setTimeout(function () { btn.textContent = '複製'; }, 1200);
-    }
-    try {
-      navigator.clipboard.writeText($('osOut').textContent).then(function () { done(true); }, function () { done(false); });
-    } catch (e) {
-      done(false);
-    }
   });
   fieldsEl.addEventListener('input', function () { store('cql.fields', fieldsEl.value); run(); });
   $('allowRaw').checked = load('cql.allowRaw') !== '0';

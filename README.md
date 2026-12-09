@@ -1,13 +1,10 @@
 # @zuin-technology/cql
 
-CQL v3 parser, validator, and converter to OpenSearch DSL and ClickHouse SQL, with autocomplete and syntax highlighting for query inputs.
-
-**[Try it in the browser](https://zuin-technology.github.io/cql-nodejs)**
+CQL v3 parser and validator, with autocomplete and syntax highlighting for query inputs.
 
 ## Features
 
 - **Validation**: Syntax, field names and value types, with suggested fixes.
-- **Conversion**: OpenSearch DSL and parameterized ClickHouse SQL.
 - **Editor Support**: Autocomplete, syntax highlighting and multi-line formatting.
 - **No Dependencies**: Node.js and browsers, ESM and CommonJS, TypeScript types.
 
@@ -30,39 +27,30 @@ import { CqlCompiler } from '@zuin-technology/cql'
 
 const cql = new CqlCompiler({ host_name: 'string', status: 'number', src: 'ip' })
 
-cql.parse('host_name = brian')
-// { ok: false, ast: null, errors: [{ code: 'unquoted_string', start: 13, end: 17, message, suggestion: 'host_name = "brian"' }] }
+cql.parse('host_name = john')
+// { ok: false, ast: null, errors: [{ code: 'unquoted_string', start: 13, end: 16, message, suggestion: 'host_name = "john"' }] }
 
-cql.convert('(status >= 400) AND (src : "10.0.0.0/8")', 'opensearch').query
-// { bool: { filter: [{ range: { status: { gte: 400 } } }, { term: { src: { value: '10.0.0.0/8' } } }] } }
-
-cql.convert('(status >= 400) AND (src : "10.0.0.0/8")', 'clickhouse').query
-// { sql: '((`status` >= {p0:Int64}) AND (`src` BETWEEN toIPv6({p1:String}) AND toIPv6({p2:String})))',
-//   params: { p0: 400, p1: '10.0.0.0', p2: '10.255.255.255' } }
+cql.parse('(status >= 400) AND (src : "10.0.0.0/8")')
+// { ok: true, errors: [], ast: { type: 'and', items: [
+//   { type: 'compare', field: 'status', op: '>=', values: [400], ... },
+//   { type: 'compare', field: 'src', op: ':', values: ['10.0.0.0/8'], ... }], ... } }
 ```
 
 ### Express
 
 ```js
 import express from 'express'
-import { createClient } from '@clickhouse/client'
 import { CqlCompiler } from '@zuin-technology/cql'
 
 const app = express()
-const clickhouse = createClient()
 const cql = new CqlCompiler({ host_name: 'string', status: 'number', src: 'ip' }, { allowRaw: false })
 
 app.use(express.json())
 
 app.post('/search', async (req, res) => {
-  const { ok, query, errors } = cql.convert(String(req.body?.cql ?? ''), 'clickhouse')
+  const { ok, ast, errors } = cql.parse(String(req.body?.cql ?? ''))
   if (!ok) return res.status(400).json({ errors })
-  const rows = await clickhouse.query({
-    query: `SELECT * FROM logs WHERE ${query.sql} LIMIT 100`,
-    query_params: query.params,
-    format: 'JSONEachRow',
-  })
-  res.json(await rows.json())
+  res.json(await search(ast)) // your own query builder: see "Building a backend query"
 })
 
 app.listen(3000)
@@ -153,7 +141,7 @@ export class CqlInputComponent {
 
 #### `setRawFields(rawFields)`
 
-Gives types to `raw.*` fields, e.g. `{ 'raw.original_src': 'ip' }`. A listed raw field is then checked and suggested as a field of that type (and converted as one for ClickHouse), and may be used even with `allowRaw: false`; other `raw.*` fields stay untyped. Each call replaces the whole list set before (nothing is kept), and `null` or `{}` clears it. Only the `raw.` prefix is case-insensitive. A bad list throws a `TypeError` and keeps the list set before. `compiler.rawFields` returns a copy of the list, with the `raw.` prefix in lowercase.
+Gives types to `raw.*` fields, e.g. `{ 'raw.original_src': 'ip' }`. A listed raw field is then checked and suggested as a field of that type, and may be used even with `allowRaw: false`; other `raw.*` fields stay untyped. Each call replaces the whole list set before (nothing is kept), and `null` or `{}` clears it. Only the `raw.` prefix is case-insensitive. A bad list throws a `TypeError` and keeps the list set before. `compiler.rawFields` returns a copy of the list, with the `raw.` prefix in lowercase.
 
 ```ts
 const compiler = new CqlCompiler({ host_name: 'string' })
@@ -163,17 +151,15 @@ compiler.setRawFields({ 'raw.port': 'number' })  // raw.original_src is untyped 
 compiler.parse('raw.original_src : "abc*"').ok   // true
 ```
 
-In ClickHouse, `raw_*` columns are still `String`: a typed `ip` raw field is read through `toIPv6OrNull`, a `number` one through `toFloat64OrNull`, and a `boolean` one is compared as the text `true` or `false`. OpenSearch queries do not change.
-
 #### Methods
 
 - `parse(cql)`: Returns `{ ok, ast, errors }`.
-- `convert(cql, 'opensearch' | 'clickhouse', options)`: Returns `{ ok, query, errors }`. Options: `alert` (OpenSearch), `paramPrefix` (ClickHouse, default `p`).
 - `format(cql, { indent })`: Returns the query on multiple lines (default indent: tab), or `null` on a syntax error.
 - `suggest(cql, caret)`: Returns `{ step, replaceStart, keyword, options, hints }` for the caret.
 - `applySuggestion(cql, caret, option)`: Returns `{ text, caret }` with the option inserted.
 - `finishValue(cql, caret)`: For Enter. Closes the value; returns `{ text, caret }` or `null`.
 - `typeChar(cql, caret, char)`: Auto-pairs quotes and parentheses; returns `{ text, caret }` to use instead of the key, or `null`.
+- `resolveField(field)`: Returns `{ field, name, raw, type }` for a field of a tree that `parse` returned with `ok`; see [Building a backend query](#building-a-backend-query).
 
 Carets are 0-based UTF-16 offsets (`selectionStart`).
 
@@ -183,18 +169,55 @@ Carets are 0-based UTF-16 offsets (`selectionStart`).
 - `parse(cql)`: Returns the tree; throws `CqlError` on a syntax error.
 - `validate(tree, fields, { source, allowRaw, rawFields })`: Returns field and value errors.
 - `stringify(tree)`, `format(tree, { indent })`: Return CQL text.
-- `toOpenSearch(tree, fields, options)`, `toClickHouse(tree, fields, options)`: Return the query. Both take `allowRaw` and `rawFields`.
+- `fieldResolver(fields, { allowRaw, rawFields })`: Returns a function that does what `resolveField` does, for the lists given; see [Building a backend query](#building-a-backend-query).
 - `highlight(cql)`: Returns `{ kind, text }` tokens for coloring.
 - `suggest`, `applySuggestion`, `finishValue`, `typeChar`: As the methods, with `fields` after `caret` and `{ allowRaw, rawFields }` last.
 - `quote(text)`, `checkRegex(regex)`, `isIP(text)`, `isCidr(text)`.
 
+### Building a backend query
+
+This package does not build an OpenSearch, ClickHouse or any other backend query. Where a field is stored (its name, type and nesting there) belongs to the service that runs the query, so that service builds the query from the validated tree:
+
+| Node `type` | Properties |
+|---|---|
+| `compare` | `field`, `op` (`=`, `:`, `=~`, `>`, `>=`, `<`, `<=`), `values` (strings, numbers or booleans; more than one only for `=`, `:`, `=~`) |
+| `exists` | `field` |
+| `not` | `item` |
+| `and`, `or` | `items` |
+
+Every node also has its position: `start` and `end`, plus `fieldLoc` on a `compare` and an `exists`, and `opLoc` and `valueLocs` on a `compare`. A string value is the text to match for `=` and the comparisons. For `:` it is a pattern, in which `*` is a wildcard, `\*` a star and `\\` a backslash. For `=~` it is the regex as written; it must match the whole value.
+
+`resolveField` says how the compiler's lists know each field, which is what a query builder needs from them:
+
+```ts
+import { CqlCompiler } from '@zuin-technology/cql'
+
+const compiler = new CqlCompiler({ userAgent: 'string', status: 'number' })
+compiler.setRawFields({ 'raw.port': 'number' })
+
+const r = compiler.parse('(USERAGENT : "curl*") AND (raw.port > 1024)')
+if (r.ok && r.ast.type === 'and') {
+  r.ast.items.map((node) => node.type === 'compare' && compiler.resolveField(node.field))
+  // [{ field: 'useragent', name: 'userAgent', raw: false, type: 'string' },
+  //  { field: 'raw.port', name: 'raw.port', raw: true, type: 'number' }]
+}
+compiler.resolveField('raw.other') // { field: 'raw.other', name: 'raw.other', raw: true, type: null }
+```
+
+- `field` is the name in the tree (lowercase, except after `raw.`), `name` the field list's spelling (for `raw.*`, the name in the tree), `raw` whether it is a `raw.*` field, and `type` its CQL type (`null` for a `raw.*` field with no type set).
+- A field that `parse` refuses throws a `TypeError`: one that is not listed and not `raw.*`, a `time` or `date` field, or with `allowRaw: false` a `raw.*` field with no type.
+- Without a `CqlCompiler`, `fieldResolver(fields, { allowRaw, rawFields })` returns the same function for the lists and the `allowRaw` given to `check` or `validate`. Pass the field list itself, not `compiler.fields`: that has the names in lowercase, so `name` would be lowercase too.
+
 ### Errors
 
-`{ code, start, end, message, suggestion? }`. Positions are 1-based code points, `end` inclusive. `message` is Traditional Chinese; translate by `code`.
+`{ code, start, end, message, suggestion? }`. `message` is Traditional Chinese; translate by `code`.
+
+- Positions are 1-based code points, `end` inclusive. An error for something missing at the end of the query is one past its last character: `start` and `end` are both the length plus 1. A string that is never closed is not one of these: `unterminated_string` runs from the opening quote to the last character of the query.
+- Validation errors come in the order they are found, which is not always the order of their positions; [cql-v3.md](cql-v3.md) gives the order.
 
 ## Syntax
 
-See [cql-v3.md](cql-v3.md) (Traditional Chinese).
+See [cql-v3.md](cql-v3.md) (Traditional Chinese). It ends with the grammar in EBNF. [spec/cases.json](spec/cases.json) has test cases as data (queries with their tree or their errors), for implementations in other programming languages. Both ship with the package: `require('@zuin-technology/cql/spec/cases.json')`, and `require.resolve('@zuin-technology/cql/cql-v3.md')` for the path of the rules.
 
 ## License
 
@@ -202,10 +225,9 @@ This project is licensed under the [MIT License](LICENSE).
 
 ## Contributing
 
-Contributions are welcome! Please open an issue or submit a pull request on [GitHub](https://github.com/zuin-technology/cql-nodejs). Run `npm test`; `index.html` is the [demo page](https://zuin-technology.github.io/cql-nodejs).
+Contributions are welcome! Please open an issue or submit a pull request on [GitHub](https://github.com/zuin-technology/cql-nodejs). Run `npm test`. To try the validator in a browser, open `index.html` from a clone of the repository; it loads `dist/cql.js`.
 
 ## Links
 
-- [Demo](https://zuin-technology.github.io/cql-nodejs)
 - [Homepage](https://github.com/zuin-technology/cql-nodejs)
 - [Issues](https://github.com/zuin-technology/cql-nodejs/issues)

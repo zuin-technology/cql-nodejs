@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parse, check, stringify, checkRegex, isIP, isCidr, quote, toOpenSearch } = require('..');
+const { parse, check, stringify, checkRegex, isIP, isCidr, quote } = require('..');
 
 const FIELDS = {
   host_name: 'string',
@@ -12,7 +12,7 @@ const FIELDS = {
   src: 'ip',
   is_blocked: 'boolean',
   '@timestamp': 'time',
-  'alert.subject': 'string',
+  'doc.subject': 'string',
 };
 
 function parseError(input) {
@@ -30,7 +30,7 @@ test('AND, OR, NOT and field names are case-insensitive', () => {
   assert.equal(t.items[0].field, 'host_name');
   assert.equal(t.items[1].type, 'not');
   assert.equal(t.items[1].item.field, 'x_forwarded_for');
-  assert.equal(parse('ALERT.Subject = "x"').field, 'alert.subject');
+  assert.equal(parse('DOC.Subject = "x"').field, 'doc.subject');
   assert.equal(parse('RAW.Remote_Addr = "x"').field, 'raw.Remote_Addr');
 });
 
@@ -48,10 +48,10 @@ test('reserved words cannot be field names', () => {
 });
 
 test('first error in reading order wins (lazy lexing)', () => {
-  const e = parseError('host_name = brian, x');
+  const e = parseError('host_name = john, x');
   assert.equal(e.code, 'unquoted_string');
   assert.equal(e.start, 13);
-  assert.equal(e.end, 17);
+  assert.equal(e.end, 16);
 });
 
 test('unquoted IPs, paths and wildcards get a quoted suggestion', () => {
@@ -59,9 +59,9 @@ test('unquoted IPs, paths and wildcards get a quoted suggestion', () => {
     ['src = 192.168.1.65', 'src = "192.168.1.65"'],
     ['src = 10.0.0.0/8', 'src = "10.0.0.0/8"'],
     ['src = 2001:db8::1', 'src = "2001:db8::1"'],
-    ['host_name = brian*', 'host_name : "brian*"'],
+    ['host_name = john*', 'host_name : "john*"'],
     ['host_name = 中文', 'host_name = "中文"'],
-    ['(host_name = brian)', '(host_name = "brian")'],
+    ['(host_name = john)', '(host_name = "john")'],
   ];
   for (const [input, suggestion] of cases) {
     const e = parseError(input);
@@ -155,7 +155,7 @@ test('grammar errors', () => {
     ['(a EXISTS) OR (b EXISTS) OR (c EXISTS) AND (d EXISTS)', 'mixed_and_or', 40],
     ['(a EXISTS) (b EXISTS)', 'unexpected_token', 12],
     ['a EXISTS = 1', 'unexpected_token', 10],
-    ['host_name brian', 'missing_operator', 11],
+    ['host_name john', 'missing_operator', 11],
     ['1 = 1', 'missing_field', 1],
     ['"x" = 1', 'missing_field', 1],
     ['(a EXISTS) AND ("x")', 'missing_field', 17],
@@ -192,9 +192,9 @@ test('numbers', () => {
 
 test('stringify round-trips', () => {
   const inputs = [
-    'HOST_NAME = "brian"',
-    'host_name = "brian\\**"',
-    'host_name : "brian\\**"',
+    'HOST_NAME = "john"',
+    'host_name = "john\\**"',
+    'host_name : "john\\**"',
     'x = "a*\\\\"',
     'raw.x = ("a*", 5, true)',
     'uri_path =~ ".*\\.php.*"',
@@ -203,7 +203,7 @@ test('stringify round-trips', () => {
     'r =~ "a\\"b"',
     'status = (401, 403, 404)',
     '(status >= 400) AND (NOT src : "192.168.0.0/16")',
-    '((host_name = "brian") OR (host_name = "wayne")) AND (status = 401)',
+    '((host_name = "john") OR (host_name = "jane")) AND (status = 401)',
     '(NOT ((a EXISTS) AND (b = "x")))',
     '(NOT (NOT a EXISTS))',
     '((NOT a EXISTS) OR (NOT (b = 1)))',
@@ -227,10 +227,10 @@ test('quote() escapes backslash before quote', () => {
   assert.equal(quote('C:\\Windows "x"'), '"C:\\\\Windows \\"x\\""');
   // quote() also escapes *, so the text matches exactly with : as well as =
   assert.equal(quote('a*b'), '"a\\*b"');
-  for (const op of ['=', ':']) {
-    assert.deepEqual(toOpenSearch(parse(`host_name ${op} ${quote('C:\\a*"?')}`), FIELDS),
-      { term: { host_name: { value: 'C:\\a*"?' } } }, op);
-  }
+  const text = 'C:\\a*"?';
+  assert.deepEqual(parse(`host_name = ${quote(text)}`).values, [text]);
+  // : keeps the pattern form: the star and the backslash stay escaped, so neither is a wildcard or an escape
+  assert.deepEqual(parse(`host_name : ${quote(text)}`).values, ['C:\\\\a\\*"?']);
 });
 
 test('validation: valid queries', () => {
@@ -246,10 +246,10 @@ test('validation: valid queries', () => {
     '(bytes_in >= 100) AND (bytes_in <= 500)',
     'host_name =~ "web[0-9]+"',
     'uri_path =~ "/api/.*"',
-    'host_name : ("brian*", "wayne*")',
-    'host_name : "brian\\**"',
-    'host_name : "brian"',
-    'host_name = "brian*"',
+    'host_name : ("john*", "jane*")',
+    'host_name : "john\\**"',
+    'host_name : "john"',
+    'host_name = "john*"',
     'raw.anything = "x"',
     'raw.anything = "a*"',
     'raw.anything = 1',
@@ -261,7 +261,7 @@ test('validation: valid queries', () => {
     'raw.anything : "abc"',
     'raw.anything =~ "a.*"',
     'raw.anything EXISTS',
-    '(alert.subject = "brute force") AND (src = "192.168.1.65")',
+    '(doc.subject = "brute force") AND (src = "192.168.1.65")',
     '(NOT host_name EXISTS)',
     'host_name = ""',
   ];
@@ -294,7 +294,7 @@ test('validation: errors', () => {
     ['raw.anything =~ "^a"', 'unsupported_regex'],
     ['@timestamp EXISTS', 'unsupported_field_type'],
     ['nope EXISTS', 'unknown_field'],
-    ['alert.nope = "x"', 'unknown_field'],
+    ['doc.nope = "x"', 'unknown_field'],
   ];
   for (const [q, code] of cases) {
     const r = check(q, FIELDS);
@@ -326,10 +326,18 @@ test('validate rejects an unknown field type in the schema', () => {
 });
 
 test('check() returns parse errors without throwing', () => {
-  const r = check('host_name = brian', FIELDS);
+  const r = check('host_name = john', FIELDS);
   assert.equal(r.ok, false);
   assert.equal(r.tree, null);
   assert.equal(r.errors[0].code, 'unquoted_string');
+});
+
+test('checkRegex: the case-insensitive hint uses the example name of the rules, john', () => {
+  const classes = Array.from('john', (ch) => `[${ch.toUpperCase()}${ch}]`).join('');
+  assert.equal(classes, '[Jj][Oo][Hh][Nn]');
+  const rules = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'cql-v3.md'), 'utf8');
+  assert.ok(rules.includes(`\`(?i)\` 不分大小寫：請改用 \`${classes}\``), 'cql-v3.md');
+  assert.ok(checkRegex('(?i)john').message.endsWith('不分大小寫請寫成 [Jj][Oo]…'), checkRegex('(?i)john').message);
 });
 
 test('checkRegex', () => {
@@ -341,7 +349,7 @@ test('checkRegex', () => {
   for (const r of ok) assert.equal(checkRegex(r), null, r);
 
   const bad = [
-    ['^web', 0], ['web$', 3], ['\\d+', 0], ['\\1', 0], ['(?i)brian', 0], ['a*?', 2], ['a+?', 2],
+    ['^web', 0], ['web$', 3], ['\\d+', 0], ['\\1', 0], ['(?i)john', 0], ['a*?', 2], ['a+?', 2],
     ['a**', 2], ['*a', 0], ['(?=x)', 0], ['a~b', 1], ['a#', 1], ['a@', 1], ['a&b', 1], ['<1-100>', 0],
     ['a{3,1}', 1], ['a{x}', 1], ['a}', 1], ['a]', 1], ['[]', 1], ['[abc', 0], ['(abc', 0], ['abc)', 3],
     ['[z-a]', 1], ['[a[b]', 2], ['\\', 0], ['|*', 0], ['a|', 1], ['[a-]', 2], ['a{2}{3}', 4], ['[\\d]', 1],
@@ -426,7 +434,7 @@ test('review round 2 fixes', () => {
   assert.equal(check('status = "99999999999999999999"', FIELDS).errors[0].suggestion, undefined);
 
   // no misleading suggestion for v3 escapes or v3 value lists
-  for (const q of ['host_name = brian\\*', 'uri_path = C:\\\\Windows', 'uri_query = id=1\\,2', 'host_name = brian*,wayne*']) {
+  for (const q of ['host_name = john\\*', 'uri_path = C:\\\\Windows', 'uri_query = id=1\\,2', 'host_name = john*,jane*']) {
     const e = parseError(q);
     assert.equal(e.code, 'unquoted_string', q);
     assert.equal(e.suggestion, undefined, q);
@@ -514,9 +522,9 @@ test('values: OR between values is refused, with every OR fixed in the suggestio
 });
 
 test('values: an unquoted word in a list gets a quoting suggestion', () => {
-  assert.equal(check('host_name = (brian, "x")', FIELDS).errors[0].suggestion, 'host_name = ("brian", "x")');
+  assert.equal(check('host_name = (john, "x")', FIELDS).errors[0].suggestion, 'host_name = ("john", "x")');
   // outside ( ) the comma makes it unclear, so no rewrite
-  assert.equal(check('host_name = brian,wayne', FIELDS).errors[0].suggestion, undefined);
+  assert.equal(check('host_name = john,jane', FIELDS).errors[0].suggestion, undefined);
 });
 
 test('values: small fixes the page can apply', () => {
@@ -537,24 +545,24 @@ test('wildcards use :; with = a * is a plain star', () => {
   assert.deepEqual(parse('host_name = "a*"').values, ['a*']);
   assert.deepEqual(parse('host_name = "a\\*"').values, ['a*']);
   // an unquoted wildcard word after = is quoted and the operator becomes :
-  assert.equal(check('host_name = brian*', FIELDS).errors[0].suggestion, 'host_name : "brian*"');
-  assert.equal(check('host_name : brian*', FIELDS).errors[0].suggestion, 'host_name : "brian*"');
-  assert.equal(check('host_name = brian', FIELDS).errors[0].suggestion, 'host_name = "brian"');
-  assert.equal(check('(a = "😀") AND (host_name = brian*)', { ...FIELDS, a: 'string' }).errors[0].suggestion,
-    '(a = "😀") AND (host_name : "brian*")');
+  assert.equal(check('host_name = john*', FIELDS).errors[0].suggestion, 'host_name : "john*"');
+  assert.equal(check('host_name : john*', FIELDS).errors[0].suggestion, 'host_name : "john*"');
+  assert.equal(check('host_name = john', FIELDS).errors[0].suggestion, 'host_name = "john"');
+  assert.equal(check('(a = "😀") AND (host_name = john*)', { ...FIELDS, a: 'string' }).errors[0].suggestion,
+    '(a = "😀") AND (host_name : "john*")');
   // in a list: quoting alone would make the * literal, : would change the other values: no rewrite
-  for (const q of ['host_name = ("a*b", brian*)', 'host_name = (brian*, wayne*)', 'host_name = ("a", brian*)']) {
+  for (const q of ['host_name = ("a*b", john*)', 'host_name = (john*, jane*)', 'host_name = ("a", john*)']) {
     const e = check(q, FIELDS).errors[0];
     assert.deepEqual([e.code, e.suggestion], ['unquoted_string', undefined], q);
     assert.match(e.message, /萬用字元要用 :/, q);
   }
-  assert.equal(check('host_name = brian*', FIELDS).errors[0].message, '字串要加雙引號；萬用字元要用 :，例如 host_name : ("brian*", "wayne*")');
+  assert.equal(check('host_name = john*', FIELDS).errors[0].message, '字串要加雙引號；萬用字元要用 :，例如 host_name : ("john*", "jane*")');
   // a word that starts like a number or IP: : has no wildcard there
   assert.equal(check('bytes_in = 1*', FIELDS).errors[0].suggestion, 'bytes_in = "1*"');
   assert.equal(check('src = 10.0.0.*', FIELDS).errors[0].suggestion, 'src = "10.0.0.*"');
   // =~ is not a range end
-  const r = check('host_name =~ brian', FIELDS).errors[0];
-  assert.deepEqual([r.code, r.suggestion], ['unquoted_string', 'host_name =~ "brian"']);
+  const r = check('host_name =~ john', FIELDS).errors[0];
+  assert.deepEqual([r.code, r.suggestion], ['unquoted_string', 'host_name =~ "john"']);
   assert.equal(check("host_name = 'a*'", FIELDS).errors[0].suggestion, 'host_name = "a*"');
 });
 
@@ -618,7 +626,7 @@ test('NOT goes inside the parentheses', () => {
     parse(suggestion);
   }
   // what follows NOT does not parse: no suggestion, still the NOT error first
-  for (const q of ['NOT (a = brian)', 'NOT', 'NOT NOT (a EXISTS)', 'NOT (x = 1~5)', 'NOT ((a EXISTS) AND NOT (b EXISTS))']) {
+  for (const q of ['NOT (a = john)', 'NOT', 'NOT NOT (a EXISTS)', 'NOT (x = 1~5)', 'NOT ((a EXISTS) AND NOT (b EXISTS))']) {
     const e = err(q);
     assert.deepEqual([e.code, e.start, e.suggestion], ['not_outside_paren', 1, undefined], q);
   }
@@ -642,7 +650,7 @@ test('CqlError has no suggestion property when there is none', () => {
   const e = parseError('host_name = ');
   assert.equal('suggestion' in e, false);
   assert.deepEqual(Object.keys(e).sort(), ['code', 'end', 'name', 'start']);
-  assert.equal(parseError('host_name = brian').suggestion, 'host_name = "brian"');
+  assert.equal(parseError('host_name = john').suggestion, 'host_name = "john"');
   // a field name starting with a digit
   assert.deepEqual([parseError('1abc = "x"').code, parseError('1abc = "x"').end], ['invalid_field', 4]);
   // the wildcard hint is kept when no rewrite is given
@@ -721,7 +729,7 @@ test('EXISTS must be uppercase; other casings are exists_case with the uppercase
   assert.equal(parseError('(a exists) AND (b exists) AND (c = \'x\') AND (d exists)').suggestion,
     '(a EXISTS) AND (b EXISTS) AND (c = \'x\') AND (d exists)');
   // the first error in reading order still wins
-  assert.equal(parseError('(a = brian) AND (b exists)').code, 'unquoted_string');
+  assert.equal(parseError('(a = john) AND (b exists)').code, 'unquoted_string');
 });
 
 test('every single-quote suggestion parses', () => {
