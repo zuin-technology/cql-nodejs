@@ -246,7 +246,15 @@
       {"cql":"raw.src : \"a*\"","rawFields":{"raw.src":"ip"},"errors":[{"code":"invalid_cidr","start":11,"end":14}]},
       {"cql":"raw.port > \"1.1.1.1\"","rawFields":{"raw.port":"number"},"errors":[{"code":"value_type","start":12,"end":20}]},
       {"cql":"raw.at EXISTS","rawFields":{"raw.at":"time"},"errors":[{"code":"unsupported_field_type","start":1,"end":6}]},
-      {"cql":"(status = \"404\") AND (nope = 1) AND (@timestamp EXISTS)","errors":[{"code":"value_type","start":11,"end":15},{"code":"unknown_field","start":23,"end":26},{"code":"unsupported_field_type","start":38,"end":47}]}
+      {"cql":"(status = \"404\") AND (nope = 1) AND (@timestamp EXISTS)","errors":[{"code":"value_type","start":11,"end":15},{"code":"unknown_field","start":23,"end":26},{"code":"unsupported_field_type","start":38,"end":47}]},
+      {"cql":"src = (\"bad\", \"10.0.0.0/8\")","errors":[{"code":"invalid_ip","start":8,"end":12},{"code":"cidr_requires_colon","start":5,"end":5}]},
+      {"cql":"src = (\"10.0.0.0/8\", \"bad\", \"10.1.0.0/16\")","errors":[{"code":"cidr_requires_colon","start":5,"end":5},{"code":"invalid_ip","start":22,"end":26}]},
+      {"cql":"(src = (\"bad\", \"10.0.0.0/8\")) AND (status = \"x\")","errors":[{"code":"invalid_ip","start":9,"end":13},{"code":"cidr_requires_colon","start":6,"end":6},{"code":"value_type","start":45,"end":47}]},
+      {"cql":"status = (\"a\", 404, \"b\")","errors":[{"code":"value_type","start":11,"end":13},{"code":"value_type","start":21,"end":23}]},
+      {"cql":"(nope = \"x\") OR (NOT (status =~ \"4..\")) OR (host_name = (1, \"ok\", 2))","errors":[{"code":"unknown_field","start":2,"end":5},{"code":"operator_not_allowed","start":30,"end":31},{"code":"value_type","start":58,"end":58},{"code":"value_type","start":67,"end":67}]},
+      {"cql":"nope = (1, 2)","errors":[{"code":"unknown_field","start":1,"end":4}]},
+      {"cql":"status : (\"a\", \"b\")","errors":[{"code":"operator_not_allowed","start":8,"end":8}]},
+      {"cql":"(raw.x = 1) AND (src > \"10.0.0.0/8\")","allowRaw":false,"errors":[{"code":"raw_not_allowed","start":2,"end":6},{"code":"invalid_ip","start":24,"end":35}]}
     ]
   }
 }

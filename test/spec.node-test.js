@@ -82,6 +82,40 @@ test('every error code of the parser and the validator has a case', () => {
   assert.deepEqual([...validation].sort(), [...new Set(cases.validation.invalid.flatMap((c) => c.errors.map((e) => e.code)))].sort());
 });
 
+// cql-v3.md says where an error is. The cases must show both kinds of position,
+// or an implementation could follow the document and still differ.
+test('positions: inside the query, or one past its end when something is missing there', () => {
+  const length = (text) => Array.from(text).length;
+  let pastEnd = 0;
+  for (const c of cases.syntax.invalid) {
+    const { start, end } = c.error;
+    const n = length(c.cql);
+    assert.ok(start >= 1 && start <= end && end <= n + 1, c.cql);
+    if (end === n + 1) {
+      assert.equal(start, n + 1, c.cql);
+      pastEnd++;
+    }
+  }
+  assert.ok(pastEnd > 0, 'no case has an error at the end of the query');
+  assert.deepEqual(cases.syntax.invalid.find((c) => c.cql === '').error, { code: 'empty_query', start: 1, end: 1 });
+  for (const c of cases.validation.invalid) {
+    for (const e of c.errors) assert.ok(e.start >= 1 && e.start <= e.end && e.end <= length(c.cql), c.cql);
+  }
+});
+
+// The order of validation errors is the order they are found in, which is not
+// always the order of their positions: cidr_requires_colon is at the operator
+// but is found at the first CIDR value. Without such a case, an implementation
+// that sorts its errors by position passes every case and still differs.
+test('validation: the cases fix the order of errors where it is not the order of positions', () => {
+  const several = cases.validation.invalid.filter((c) => c.errors.length > 1);
+  assert.ok(several.length >= 5, `only ${several.length} cases have more than one error`);
+  const byPosition = (errors) => [...errors].sort((a, b) => a.start - b.start || a.end - b.end);
+  const unsorted = several.filter((c) => JSON.stringify(byPosition(c.errors)) !== JSON.stringify(c.errors));
+  assert.ok(unsorted.length > 0, 'every case has its errors in the order of positions');
+  for (const c of unsorted) assert.ok(c.errors.some((e) => e.code === 'cidr_requires_colon'), c.cql);
+});
+
 test('錯誤格式範例：unquoted_string 13–16 和建議寫法', () => {
   const r = check('host_name = john', FIELDS);
   assert.deepEqual(r.errors, [{
