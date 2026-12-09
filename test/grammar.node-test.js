@@ -1,6 +1,6 @@
 'use strict';
 
-// cql-v3.md gives the grammar of CQL in EBNF ("文法"), for implementations in other
+// cql.md gives the grammar of CQL in EBNF ("文法"), for implementations in other
 // programming languages. Nothing runs the EBNF itself, so grammar-recognizer.js has
 // the same grammar as code, and this file checks that the parser accepts exactly the
 // queries the recognizer accepts: the cases of spec/cases.json, queries made at
@@ -113,10 +113,10 @@ function makeQueries(seed, count) {
   return out;
 }
 
-test('grammar-recognizer.js has every rule of the EBNF in cql-v3.md', () => {
-  const doc = fs.readFileSync(path.join(ROOT, 'cql-v3.md'), 'utf8');
+test('grammar-recognizer.js has every rule of the EBNF in cql.md', () => {
+  const doc = fs.readFileSync(path.join(ROOT, 'cql.md'), 'utf8');
   const blocks = [...doc.matchAll(/^```ebnf\n([\s\S]*?)^```$/gm)];
-  assert.equal(blocks.length, 1, 'cql-v3.md should have one ```ebnf block');
+  assert.equal(blocks.length, 1, 'cql.md should have one ```ebnf block');
   const rules = [...blocks[0][1].matchAll(/^([a-z_]+) +=/gm)].map((m) => m[1]);
   assert.deepEqual(rules, RULES);
 });

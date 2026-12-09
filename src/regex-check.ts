@@ -1,6 +1,6 @@
 /**
  * Checks that a `=~` regex only uses the syntax both OpenSearch and
- * ClickHouse understand (the list in cql-v3.md). It does not compile the
+ * ClickHouse understand (the list in cql.md). It does not compile the
  * regex; it walks it once and reports the first problem.
  *
  * Returns null when fine, otherwise { index, length, message } where index is

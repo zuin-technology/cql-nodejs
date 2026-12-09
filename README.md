@@ -1,6 +1,6 @@
 # @zuin-technology/cql
 
-CQL v3 parser and validator, with autocomplete and syntax highlighting for query inputs.
+CQL parser and validator, with autocomplete and syntax highlighting for query inputs.
 
 **[Try it in the browser](https://zuin-technology.github.io/cql-nodejs)**
 
@@ -215,11 +215,11 @@ compiler.resolveField('raw.other') // { field: 'raw.other', name: 'raw.other', r
 `{ code, start, end, message, suggestion? }`. `message` is Traditional Chinese; translate by `code`.
 
 - Positions are 1-based code points, `end` inclusive. An error for something missing at the end of the query is one past its last character: `start` and `end` are both the length plus 1. A string that is never closed is not one of these: `unterminated_string` runs from the opening quote to the last character of the query.
-- Validation errors come in the order they are found, which is not always the order of their positions; [cql-v3.md](cql-v3.md) gives the order.
+- Validation errors come in the order they are found, which is not always the order of their positions; [cql.md](cql.md) gives the order.
 
 ## Syntax
 
-See [cql-v3.md](cql-v3.md) (Traditional Chinese). It ends with the grammar in EBNF. [spec/cases.json](spec/cases.json) has test cases as data (queries with their tree or their errors), for implementations in other programming languages. Both ship with the package: `require('@zuin-technology/cql/spec/cases.json')`, and `require.resolve('@zuin-technology/cql/cql-v3.md')` for the path of the rules.
+See [cql.md](cql.md) (Traditional Chinese). It ends with the grammar in EBNF. [spec/cases.json](spec/cases.json) has test cases as data (queries with their tree or their errors), for implementations in other programming languages. Both ship with the package: `require('@zuin-technology/cql/spec/cases.json')`, and `require.resolve('@zuin-technology/cql/cql.md')` for the path of the rules.
 
 ## License
 

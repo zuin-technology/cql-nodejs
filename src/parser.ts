@@ -22,7 +22,7 @@ interface ParsedValue extends Loc {
 /** Operators that may take a multi-value group `( v , v ... )`. */
 const MATCH_OPS = new Set<Op>(['=', ':', '=~']);
 
-/** How a string literal is read, by operator. See the escape table in cql-v3.md. */
+/** How a string literal is read, by operator. See the escape table in cql.md. */
 const STRING_MODE: Record<Op, StringMode> = {
   '=': 'exact',
   ':': 'pattern',
@@ -412,7 +412,7 @@ class Parser {
 
   /**
    * Report an unquoted value. A rewrite is suggested only when quoting the
-   * word is clearly right: not for v3 escapes (`\*`, `\,`), and not for a word
+   * word is clearly right: not for the escapes of the earlier syntax (`\*`, `\,`), and not for a word
    * cut at `,` outside a `( … )` value list.
    */
   private unquoted(start: number, message: string, inList = false): never {
@@ -427,7 +427,7 @@ class Parser {
       this.fail('range_not_supported', start, end,
         '不支援範圍 a~b；請用 >= 和 <=，IP 寫成 (field >= "a") AND (field <= "b")');
     }
-    // v3 wrote wildcards as = john*; a wildcard now needs :, which has the same length.
+    // The earlier syntax wrote wildcards as = john*; a wildcard now needs :, which has the same length.
     // Not for a word that starts like a number or IP (: has no wildcard there).
     const op = this.op;
     const wildcard = !!op && op.op === '=' && text.includes('*') && !/^[0-9-]/.test(text);

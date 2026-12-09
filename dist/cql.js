@@ -1512,7 +1512,7 @@ const lexer_js_1 = require("./lexer.js");
 const quote_js_1 = require("./quote.js");
 /** Operators that may take a multi-value group `( v , v ... )`. */
 const MATCH_OPS = new Set(['=', ':', '=~']);
-/** How a string literal is read, by operator. See the escape table in cql-v3.md. */
+/** How a string literal is read, by operator. See the escape table in cql.md. */
 const STRING_MODE = {
     '=': 'exact',
     ':': 'pattern',
@@ -1899,7 +1899,7 @@ class Parser {
     }
     /**
      * Report an unquoted value. A rewrite is suggested only when quoting the
-     * word is clearly right: not for v3 escapes (`\*`, `\,`), and not for a word
+     * word is clearly right: not for the escapes of the earlier syntax (`\*`, `\,`), and not for a word
      * cut at `,` outside a `( … )` value list.
      */
     unquoted(start, message, inList = false) {
@@ -1914,7 +1914,7 @@ class Parser {
         if (cs[j] === '~') {
             this.fail('range_not_supported', start, end, '不支援範圍 a~b；請用 >= 和 <=，IP 寫成 (field >= "a") AND (field <= "b")');
         }
-        // v3 wrote wildcards as = john*; a wildcard now needs :, which has the same length.
+        // The earlier syntax wrote wildcards as = john*; a wildcard now needs :, which has the same length.
         // Not for a word that starts like a number or IP (: has no wildcard there).
         const op = this.op;
         const wildcard = !!op && op.op === '=' && text.includes('*') && !/^[0-9-]/.test(text);
@@ -2101,7 +2101,7 @@ function quotePattern(pattern) {
 "use strict";
 /**
  * Checks that a `=~` regex only uses the syntax both OpenSearch and
- * ClickHouse understand (the list in cql-v3.md). It does not compile the
+ * ClickHouse understand (the list in cql.md). It does not compile the
  * regex; it walks it once and reports the first problem.
  *
  * Returns null when fine, otherwise { index, length, message } where index is
@@ -2521,7 +2521,7 @@ const TYPE_LABEL = { string: '字串', number: '數字', ip: 'IP', boolean: '布
 const UNSUPPORTED_TYPES = new Set(['time', 'date']);
 /**
  * What each operator expects, by field type. Missing entry = operator not allowed.
- * See "Field & Operator 說明" in cql-v3.md.
+ * See "Field & Operator 說明" in cql.md.
  */
 const RULES = {
     string: { '=': 'string', ':': 'pattern', '=~': 'regex' },
@@ -2534,7 +2534,7 @@ const COMPARE_OPS = new Set(['>', '>=', '<', '<=']);
 const looksNumeric = (s) => /^-?\d+(\.\d{1,20})?$/.test(s) && Math.abs(Number(s)) <= Number.MAX_SAFE_INTEGER;
 /**
  * `raw.` fields have no known type (unless rawFields gives one): every operator
- * is allowed, and each value only has to fit the operator (cql-v3.md decision 9). `:` takes any
+ * is allowed, and each value only has to fit the operator (cql.md decision 9). `:` takes any
  * string: a wildcard pattern on a text field, an IP or CIDR on an ip field.
  */
 const RAW_RULES = {

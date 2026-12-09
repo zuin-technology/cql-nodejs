@@ -335,8 +335,8 @@ test('check() returns parse errors without throwing', () => {
 test('checkRegex: the case-insensitive hint uses the example name of the rules, john', () => {
   const classes = Array.from('john', (ch) => `[${ch.toUpperCase()}${ch}]`).join('');
   assert.equal(classes, '[Jj][Oo][Hh][Nn]');
-  const rules = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'cql-v3.md'), 'utf8');
-  assert.ok(rules.includes(`\`(?i)\` 不分大小寫：請改用 \`${classes}\``), 'cql-v3.md');
+  const rules = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'cql.md'), 'utf8');
+  assert.ok(rules.includes(`\`(?i)\` 不分大小寫：請改用 \`${classes}\``), 'cql.md');
   assert.ok(checkRegex('(?i)john').message.endsWith('不分大小寫請寫成 [Jj][Oo]…'), checkRegex('(?i)john').message);
 });
 
@@ -433,7 +433,7 @@ test('review round 2 fixes', () => {
   assert.equal(check('host_name = (1.50, "a")', FIELDS).errors[0].suggestion, 'host_name = ("1.50", "a")');
   assert.equal(check('status = "99999999999999999999"', FIELDS).errors[0].suggestion, undefined);
 
-  // no misleading suggestion for v3 escapes or v3 value lists
+  // no misleading suggestion for the escapes or the value lists of the earlier syntax
   for (const q of ['host_name = john\\*', 'uri_path = C:\\\\Windows', 'uri_query = id=1\\,2', 'host_name = john*,jane*']) {
     const e = parseError(q);
     assert.equal(e.code, 'unquoted_string', q);
