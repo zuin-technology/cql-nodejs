@@ -25,7 +25,6 @@
   main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 48px; }
   h1 { font-size: 22px; margin: 0 0 4px; }
   .sub { color: var(--muted); margin: 0 0 20px; }
-  .sub a { color: var(--accent); }
   .grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; }
   @media (max-width: 800px) { .grid { grid-template-columns: minmax(0, 1fr); } }
   section { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 16px; }
@@ -112,7 +111,7 @@
 <body>
 <main>
   <h1>CQL v3 驗證器</h1>
-  <p class="sub">邊打邊檢查：先解析語法，再用右邊的欄位清單檢查型別。規則見 <a href="cql-v3.md">cql-v3.md</a>。</p>
+  <p class="sub">邊打邊檢查：先解析語法，再用右邊的欄位清單檢查型別。規則見 cql-v3.md。</p>
 
   <div class="grid">
     <div>
@@ -361,7 +360,7 @@
 
   function run() {
     var text = queryEl.value;
-    store('cql.query.v2', text);
+    store('cql.query', text);
     renderHighlight();
     $('formatBtn').disabled = true;
     var fields = readFields();
@@ -792,11 +791,9 @@
     })) rawFields = savedRaw;
   } catch (e) { /* not JSON */ }
 
-  // .v2: the list and the query the page saved before its field names changed (under
-  // cql.fields and cql.query) are not read; they would give unknown_field on every example.
-  var savedFields = load('cql.fields.v2');
+  var savedFields = load('cql.fields');
   fieldsEl.value = savedFields || JSON.stringify(DEFAULT_FIELDS, null, 2);
-  var savedQuery = load('cql.query.v2');
+  var savedQuery = load('cql.query');
   queryEl.value = savedQuery !== null ? savedQuery : EXAMPLES[0];
 
   queryEl.addEventListener('input', function () {
@@ -836,7 +833,7 @@
     $('acKeys').hidden = !acOn.checked;
     acHide();
   });
-  fieldsEl.addEventListener('input', function () { store('cql.fields.v2', fieldsEl.value); run(); });
+  fieldsEl.addEventListener('input', function () { store('cql.fields', fieldsEl.value); run(); });
   $('allowRaw').checked = load('cql.allowRaw') !== '0';
   $('allowRaw').addEventListener('change', function () {
     store('cql.allowRaw', $('allowRaw').checked ? '1' : '0');
@@ -849,7 +846,7 @@
   });
   $('resetFields').addEventListener('click', function () {
     fieldsEl.value = JSON.stringify(DEFAULT_FIELDS, null, 2);
-    store('cql.fields.v2', fieldsEl.value);
+    store('cql.fields', fieldsEl.value);
     run();
   });
 
