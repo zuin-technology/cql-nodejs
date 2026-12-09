@@ -2,10 +2,10 @@ import { CqlError } from './errors.js';
 import { parse } from './parser.js';
 import { format, indentUnit } from './stringify.js';
 import type { FormatOptions } from './stringify.js';
-import { allowRawOption, fieldEntries, normalizeRawFields, normalizeSchema, validate } from './validator.js';
+import { allowRawOption, fieldEntries, fieldResolver, normalizeRawFields, normalizeSchema, validate } from './validator.js';
 import { applySuggestion, finishValue, suggest, typeChar } from './autocomplete.js';
 import type { SuggestOption, Suggestion, TextEdit } from './autocomplete.js';
-import type { CqlErrorJSON, FieldType, Fields, Node } from './types.js';
+import type { CqlErrorJSON, FieldRef, FieldType, Fields, Node } from './types.js';
 
 export interface CompilerOptions {
   /**
@@ -30,7 +30,7 @@ export type ParseResult =
 /**
  * Parses and checks CQL, and helps typing it, for one field mapping. It builds
  * no backend query: the service that runs the query does, from the tree
- * (see fieldResolver).
+ * (see resolveField).
  *
  *   const compiler = new CqlCompiler({ host_name: 'string', status: 'number', src: 'ip' });
  *   compiler.parse('(status >= 400) AND (NOT src : "10.0.0.0/8")');
@@ -43,7 +43,11 @@ export type ParseResult =
  * that is not a string is a TypeError.
  */
 export class CqlCompiler {
-  /** Field name (lowercase) → type. A copy for reading: changing it has no effect. */
+  /**
+   * Field name (lowercase) → type. A copy for reading: changing it has no effect.
+   * It does not have the names as given, so do not pass it on as a field list
+   * (e.g. to fieldResolver); resolveField knows them.
+   */
   readonly fields: ReadonlyMap<string, FieldType>;
   /** The field list as given (a copy); used for all checks, and keeps the name case. */
   private readonly source: ReadonlyMap<string, FieldType>;
@@ -51,6 +55,8 @@ export class CqlCompiler {
   declare readonly allowRaw: boolean;
   /** The types set by setRawFields, keyed with `raw.` in lowercase. */
   private raw: ReadonlyMap<string, FieldType> = new Map();
+  /** For resolveField; made when first needed, and again after setRawFields. */
+  private resolver: ((field: string) => FieldRef) | null = null;
 
   /**
    * @param fields field name → type: string, number, ip, boolean, time or date.
@@ -82,6 +88,7 @@ export class CqlCompiler {
    */
   setRawFields(rawFields: Fields | null | undefined): void {
     this.raw = normalizeRawFields(rawFields);
+    this.resolver = null;
   }
 
   /** A copy of the types set by setRawFields, keyed with `raw.` in lowercase; changing it has no effect. */
@@ -103,6 +110,18 @@ export class CqlCompiler {
     }
     const errors = validate(ast, this.source, { source: cql, allowRaw: this.allowRaw, rawFields: this.raw });
     return errors.length ? { ok: false, ast, errors } : { ok: true, ast, errors };
+  }
+
+  /**
+   * For the service that builds a backend query from a tree `parse` returned
+   * with `ok`: how this compiler's lists know a field (a node's `field`): the
+   * name as given to the constructor, whether it is a `raw.` field, and its
+   * type as set now. See fieldResolver.
+   * @throws TypeError for a field `parse` refuses, or a `field` that is not a string
+   */
+  resolveField(field: string): FieldRef {
+    this.resolver ??= fieldResolver(this.source, { allowRaw: this.allowRaw, rawFields: this.raw });
+    return this.resolver(field);
   }
 
   /**

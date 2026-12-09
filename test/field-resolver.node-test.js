@@ -54,11 +54,60 @@ test('a field that validation refuses is a TypeError: the tree was not checked a
   assert.throws(() => field(5), TypeError);
 });
 
+test('with allowRaw false, a raw. field with no type is a TypeError, as validate refuses it', () => {
+  const lists = [{ a: 'string' }, { allowRaw: false, rawFields: { 'raw.port': 'number' } }];
+  assert.deepEqual(check('raw.x = 1', ...lists).errors.map((e) => e.code), ['raw_not_allowed']);
+  const field = fieldResolver(...lists);
+  assert.throws(() => field('raw.x'), (e) => e instanceof TypeError && /raw\.x .*allowRaw is false/.test(e.message));
+  // A raw. field with a type may be used, so it resolves.
+  assert.equal(check('raw.port = 1', ...lists).ok, true);
+  assert.deepEqual(field('raw.port'), { field: 'raw.port', name: 'raw.port', raw: true, type: 'number' });
+  assert.deepEqual(field('a'), { field: 'a', name: 'a', raw: false, type: 'string' });
+  // allowRaw true, or left out, is as before.
+  assert.equal(fieldResolver({}, { allowRaw: true })('raw.x').type, null);
+  assert.equal(fieldResolver({})('raw.x').type, null);
+});
+
+test('CqlCompiler#resolveField uses the lists the compiler checks with', () => {
+  const compiler = new CqlCompiler({ userAgent: 'string', Status: 'number', '@timestamp': 'time' });
+  // compiler.fields has the names in lowercase; the compiler still knows the spelling it was given.
+  assert.deepEqual([...compiler.fields.keys()], ['useragent', 'status', '@timestamp']);
+  const r = compiler.parse('(USERAGENT : "curl*") AND (status >= 400) AND (raw.port > 1024)');
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.ast.items.map((node) => compiler.resolveField(node.field)), [
+    { field: 'useragent', name: 'userAgent', raw: false, type: 'string' },
+    { field: 'status', name: 'Status', raw: false, type: 'number' },
+    { field: 'raw.port', name: 'raw.port', raw: true, type: null },
+  ]);
+  // The raw types are the ones set now, not the ones set when a field was first resolved.
+  compiler.setRawFields({ 'raw.port': 'number' });
+  assert.equal(compiler.resolveField('raw.port').type, 'number');
+  compiler.setRawFields(null);
+  assert.equal(compiler.resolveField('raw.port').type, null);
+  assert.throws(() => compiler.resolveField('nope'), TypeError);
+  assert.throws(() => compiler.resolveField('@timestamp'), TypeError);
+  assert.throws(() => compiler.resolveField(5), TypeError);
+});
+
+test('CqlCompiler#resolveField refuses what a compiler with allowRaw false refuses', () => {
+  const compiler = new CqlCompiler({ a: 'string' }, { allowRaw: false });
+  assert.deepEqual(compiler.parse('raw.x = 1').errors.map((e) => e.code), ['raw_not_allowed']);
+  assert.throws(() => compiler.resolveField('raw.x'), TypeError);
+  compiler.setRawFields({ 'raw.x': 'number' });
+  assert.equal(compiler.parse('raw.x = 1').ok, true);
+  assert.deepEqual(compiler.resolveField('raw.x'), { field: 'raw.x', name: 'raw.x', raw: true, type: 'number' });
+  // A bad list is refused and the list set before is kept, here too.
+  assert.throws(() => compiler.setRawFields({ port: 'number' }), TypeError);
+  assert.equal(compiler.resolveField('raw.x').type, 'number');
+});
+
 test('a bad field list or rawFields list is a TypeError when the resolver is made', () => {
   assert.throws(() => fieldResolver({ status: 'keyword' }), TypeError);
   assert.throws(() => fieldResolver({ a: 'string', A: 'string' }), TypeError);
   assert.throws(() => fieldResolver({}, { rawFields: { port: 'number' } }), TypeError);
   assert.throws(() => fieldResolver({}, { rawFields: [] }), TypeError);
+  assert.throws(() => fieldResolver({}, { allowRaw: 'no' }), TypeError);
+  assert.throws(() => fieldResolver({}, false), TypeError);
   assert.equal(typeof fieldResolver({}, null), 'function');
 });
 
@@ -71,7 +120,7 @@ test('the lists are read once: later changes to them do not change the resolver'
   assert.throws(() => field('added'), TypeError);
 });
 
-test('the README examples: the tree of the basic example and the fieldResolver example', () => {
+test('the README examples: the tree of the basic example and the resolveField example', () => {
   const compiler = new CqlCompiler({ host_name: 'string', status: 'number', src: 'ip' });
   const basic = compiler.parse('(status >= 400) AND (src : "10.0.0.0/8")');
   assert.deepEqual([basic.ok, basic.errors, basic.ast.type], [true, [], 'and']);
@@ -80,14 +129,20 @@ test('the README examples: the tree of the basic example and the fieldResolver e
 
   const fields = { userAgent: 'string', status: 'number' };
   const rawFields = { 'raw.port': 'number' };
-  const field = fieldResolver(fields, { rawFields });
-  const r = check('(USERAGENT : "curl*") AND (raw.port > 1024)', fields, { rawFields });
-  assert.equal(r.ok && r.tree.type === 'and', true);
-  assert.deepEqual(r.tree.items.map((node) => node.type === 'compare' && field(node.field)), [
+  const resolving = new CqlCompiler(fields);
+  resolving.setRawFields(rawFields);
+  const r = resolving.parse('(USERAGENT : "curl*") AND (raw.port > 1024)');
+  assert.equal(r.ok && r.ast.type === 'and', true);
+  assert.deepEqual(r.ast.items.map((node) => node.type === 'compare' && resolving.resolveField(node.field)), [
     { field: 'useragent', name: 'userAgent', raw: false, type: 'string' },
     { field: 'raw.port', name: 'raw.port', raw: true, type: 'number' },
   ]);
-  assert.deepEqual(field('raw.other'), { field: 'raw.other', name: 'raw.other', raw: true, type: null });
+  assert.deepEqual(resolving.resolveField('raw.other'), { field: 'raw.other', name: 'raw.other', raw: true, type: null });
+
+  // "fieldResolver returns the same function for the lists given"; compiler.fields is not the list to pass.
+  const field = fieldResolver(fields, { rawFields });
+  for (const name of ['useragent', 'status', 'raw.port', 'raw.other']) assert.deepEqual(field(name), resolving.resolveField(name));
+  assert.equal(fieldResolver(resolving.fields)('useragent').name, 'useragent');
 });
 
 test('the README: how string values are stored in the tree, by operator', () => {

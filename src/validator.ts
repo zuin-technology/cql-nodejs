@@ -8,7 +8,7 @@ type SupportedType = 'string' | 'number' | 'ip' | 'boolean';
 /** What a value must look like for one operator. */
 type ValueKind = 'string' | 'pattern' | 'regex' | 'number' | 'boolean' | 'ip' | 'cidr' | 'any' | 'number_or_ip';
 
-export const TYPE_LABEL: Record<SupportedType, string> = { string: '字串', number: '數字', ip: 'IP', boolean: '布林' };
+const TYPE_LABEL: Record<SupportedType, string> = { string: '字串', number: '數字', ip: 'IP', boolean: '布林' };
 const UNSUPPORTED_TYPES = new Set<string>(['time', 'date']);
 
 /**
@@ -121,19 +121,22 @@ export function fieldNames(fields: Fields | null | undefined): Map<string, strin
  * a validated tree (a node's `field`), how the lists know it. This package
  * builds no backend query, because where a field is stored (its name, type
  * and nesting there) belongs to that service; this is what it needs from the
- * lists to build one. Pass the lists the tree was validated with; they are
- * read once, here.
- * @throws TypeError for a bad field list or rawFields list, as validate does.
- *   The returned function throws a TypeError for a field validation refuses
- *   (not listed and not a `raw.` field, or a time or date field): the tree was
+ * lists to build one. Pass the lists and the allowRaw the tree was validated
+ * with; they are read once, here. With a CqlCompiler, use its resolveField:
+ * `compiler.fields` has the names in lowercase, so it is not the list to pass.
+ * @throws TypeError for a bad field list, rawFields list or allowRaw, as
+ *   validate does. The returned function throws a TypeError for a field
+ *   validation refuses (not listed and not a `raw.` field, a time or date
+ *   field, or with allowRaw false a `raw.` field with no type): the tree was
  *   not validated with these lists.
  */
 export function fieldResolver(
   fields: Fields,
-  options?: Pick<ValidateOptions, 'rawFields'> | null,
+  options?: Pick<ValidateOptions, 'allowRaw' | 'rawFields'> | null,
 ): (field: string) => FieldRef {
   const schema = normalizeSchema(fields);
   const names = fieldNames(fields);
+  const allowRaw = allowRawOption(options);
   const rawSchema = normalizeRawFields(options?.rawFields);
   return (field) => {
     if (typeof field !== 'string') throw new TypeError(`field must be a node's field name, not ${typeof field}`);
@@ -142,6 +145,9 @@ export function fieldResolver(
     const type = raw ? rawSchema.get(field) : schema.get(field);
     if (!raw && type === undefined) {
       throw new TypeError(`${field} is not in the field list; resolve the fields of a tree that passed validate with the same lists`);
+    }
+    if (type === undefined && !allowRaw) {
+      throw new TypeError(`${field} has no type in rawFields and allowRaw is false; validate refuses it`);
     }
     if (type === 'time' || type === 'date') {
       throw new TypeError(`${field} is a ${type} field, which queries cannot use; validate refuses it`);

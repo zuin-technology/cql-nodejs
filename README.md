@@ -161,6 +161,7 @@ compiler.parse('raw.original_src : "abc*"').ok   // true
 - `applySuggestion(cql, caret, option)`: Returns `{ text, caret }` with the option inserted.
 - `finishValue(cql, caret)`: For Enter. Closes the value; returns `{ text, caret }` or `null`.
 - `typeChar(cql, caret, char)`: Auto-pairs quotes and parentheses; returns `{ text, caret }` to use instead of the key, or `null`.
+- `resolveField(field)`: Returns `{ field, name, raw, type }` for a field of a tree that `parse` returned with `ok`; see [Building a backend query](#building-a-backend-query).
 
 Carets are 0-based UTF-16 offsets (`selectionStart`).
 
@@ -170,7 +171,7 @@ Carets are 0-based UTF-16 offsets (`selectionStart`).
 - `parse(cql)`: Returns the tree; throws `CqlError` on a syntax error.
 - `validate(tree, fields, { source, allowRaw, rawFields })`: Returns field and value errors.
 - `stringify(tree)`, `format(tree, { indent })`: Return CQL text.
-- `fieldResolver(fields, { rawFields })`: Returns a function from a node's `field` to `{ field, name, raw, type }`; see [Building a backend query](#building-a-backend-query).
+- `fieldResolver(fields, { allowRaw, rawFields })`: Returns a function that does what `resolveField` does, for the lists given; see [Building a backend query](#building-a-backend-query).
 - `highlight(cql)`: Returns `{ kind, text }` tokens for coloring.
 - `suggest`, `applySuggestion`, `finishValue`, `typeChar`: As the methods, with `fields` after `caret` and `{ allowRaw, rawFields }` last.
 - `quote(text)`, `checkRegex(regex)`, `isIP(text)`, `isCidr(text)`.
@@ -186,28 +187,28 @@ This package does not build an OpenSearch, ClickHouse or any other backend query
 | `not` | `item` |
 | `and`, `or` | `items` |
 
-Every node also has its position (`start`, `end`, and `fieldLoc`, `opLoc`, `valueLocs` on a `compare`). A string value is the text to match for `=` and the comparisons. For `:` it is a pattern, in which `*` is a wildcard, `\*` a star and `\\` a backslash. For `=~` it is the regex as written; it must match the whole value.
+Every node also has its position: `start` and `end`, plus `fieldLoc` on a `compare` and an `exists`, and `opLoc` and `valueLocs` on a `compare`. A string value is the text to match for `=` and the comparisons. For `:` it is a pattern, in which `*` is a wildcard, `\*` a star and `\\` a backslash. For `=~` it is the regex as written; it must match the whole value.
 
-`fieldResolver` says how the lists know each field, which is what a query builder needs from them:
+`resolveField` says how the compiler's lists know each field, which is what a query builder needs from them:
 
 ```ts
-import { check, fieldResolver } from '@zuin-technology/cql'
+import { CqlCompiler } from '@zuin-technology/cql'
 
-const fields = { userAgent: 'string', status: 'number' }
-const rawFields = { 'raw.port': 'number' }
-const field = fieldResolver(fields, { rawFields })
+const compiler = new CqlCompiler({ userAgent: 'string', status: 'number' })
+compiler.setRawFields({ 'raw.port': 'number' })
 
-const r = check('(USERAGENT : "curl*") AND (raw.port > 1024)', fields, { rawFields })
-if (r.ok && r.tree.type === 'and') {
-  r.tree.items.map((node) => node.type === 'compare' && field(node.field))
+const r = compiler.parse('(USERAGENT : "curl*") AND (raw.port > 1024)')
+if (r.ok && r.ast.type === 'and') {
+  r.ast.items.map((node) => node.type === 'compare' && compiler.resolveField(node.field))
   // [{ field: 'useragent', name: 'userAgent', raw: false, type: 'string' },
   //  { field: 'raw.port', name: 'raw.port', raw: true, type: 'number' }]
 }
-field('raw.other') // { field: 'raw.other', name: 'raw.other', raw: true, type: null }
+compiler.resolveField('raw.other') // { field: 'raw.other', name: 'raw.other', raw: true, type: null }
 ```
 
-- `field` is the name in the tree (lowercase, except after `raw.`), `name` the field list's spelling (for `raw.*`, the name in the tree), `raw` whether it is a `raw.*` field, and `type` its CQL type (`null` for a `raw.*` field with no type in `rawFields`).
-- Pass the lists the tree was validated with. A field that validation refuses (not listed and not `raw.*`, or a `time` or `date` field) throws a `TypeError`.
+- `field` is the name in the tree (lowercase, except after `raw.`), `name` the field list's spelling (for `raw.*`, the name in the tree), `raw` whether it is a `raw.*` field, and `type` its CQL type (`null` for a `raw.*` field with no type set).
+- A field that `parse` refuses throws a `TypeError`: one that is not listed and not `raw.*`, a `time` or `date` field, or with `allowRaw: false` a `raw.*` field with no type.
+- Without a `CqlCompiler`, `fieldResolver(fields, { allowRaw, rawFields })` returns the same function for the lists and the `allowRaw` given to `check` or `validate`. Pass the field list itself, not `compiler.fields`: that has the names in lowercase, so `name` would be lowercase too.
 
 ### Errors
 

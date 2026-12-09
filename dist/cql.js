@@ -825,7 +825,7 @@ const autocomplete_js_1 = require("./autocomplete.js");
 /**
  * Parses and checks CQL, and helps typing it, for one field mapping. It builds
  * no backend query: the service that runs the query does, from the tree
- * (see fieldResolver).
+ * (see resolveField).
  *
  *   const compiler = new CqlCompiler({ host_name: 'string', status: 'number', src: 'ip' });
  *   compiler.parse('(status >= 400) AND (NOT src : "10.0.0.0/8")');
@@ -849,6 +849,8 @@ class CqlCompiler {
     constructor(fields, options) {
         /** The types set by setRawFields, keyed with `raw.` in lowercase. */
         this.raw = new Map();
+        /** For resolveField; made when first needed, and again after setRawFields. */
+        this.resolver = null;
         if ((options === null || options === void 0 ? void 0 : options.rawFields) !== undefined) {
             throw new TypeError('rawFields is set with setRawFields, not when creating the CqlCompiler');
         }
@@ -869,6 +871,7 @@ class CqlCompiler {
      */
     setRawFields(rawFields) {
         this.raw = (0, validator_js_1.normalizeRawFields)(rawFields);
+        this.resolver = null;
     }
     /** A copy of the types set by setRawFields, keyed with `raw.` in lowercase; changing it has no effect. */
     get rawFields() {
@@ -890,6 +893,18 @@ class CqlCompiler {
         }
         const errors = (0, validator_js_1.validate)(ast, this.source, { source: cql, allowRaw: this.allowRaw, rawFields: this.raw });
         return errors.length ? { ok: false, ast, errors } : { ok: true, ast, errors };
+    }
+    /**
+     * For the service that builds a backend query from a tree `parse` returned
+     * with `ok`: how this compiler's lists know a field (a node's `field`): the
+     * name as given to the constructor, whether it is a `raw.` field, and its
+     * type as set now. See fieldResolver.
+     * @throws TypeError for a field `parse` refuses, or a `field` that is not a string
+     */
+    resolveField(field) {
+        var _a;
+        (_a = this.resolver) !== null && _a !== void 0 ? _a : (this.resolver = (0, validator_js_1.fieldResolver)(this.source, { allowRaw: this.allowRaw, rawFields: this.raw }));
+        return this.resolver(field);
     }
     /**
      * Autocomplete choices at the caret (0-based UTF-16, e.g. a textarea's selectionStart).
@@ -2489,7 +2504,7 @@ function negation(item, pad, unit) {
 "lib/cjs/validator.js": function (module, exports, require) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.MAX_SUGGESTIONS = exports.RAW_NAME = exports.TYPE_LABEL = void 0;
+exports.MAX_SUGGESTIONS = exports.RAW_NAME = void 0;
 exports.fieldEntries = fieldEntries;
 exports.normalizeSchema = normalizeSchema;
 exports.normalizeRawFields = normalizeRawFields;
@@ -2501,7 +2516,7 @@ const errors_js_1 = require("./errors.js");
 const quote_js_1 = require("./quote.js");
 const ip_js_1 = require("./ip.js");
 const regex_check_js_1 = require("./regex-check.js");
-exports.TYPE_LABEL = { string: '字串', number: '數字', ip: 'IP', boolean: '布林' };
+const TYPE_LABEL = { string: '字串', number: '數字', ip: 'IP', boolean: '布林' };
 const UNSUPPORTED_TYPES = new Set(['time', 'date']);
 /**
  * What each operator expects, by field type. Missing entry = operator not allowed.
@@ -2602,16 +2617,19 @@ function fieldNames(fields) {
  * a validated tree (a node's `field`), how the lists know it. This package
  * builds no backend query, because where a field is stored (its name, type
  * and nesting there) belongs to that service; this is what it needs from the
- * lists to build one. Pass the lists the tree was validated with; they are
- * read once, here.
- * @throws TypeError for a bad field list or rawFields list, as validate does.
- *   The returned function throws a TypeError for a field validation refuses
- *   (not listed and not a `raw.` field, or a time or date field): the tree was
+ * lists to build one. Pass the lists and the allowRaw the tree was validated
+ * with; they are read once, here. With a CqlCompiler, use its resolveField:
+ * `compiler.fields` has the names in lowercase, so it is not the list to pass.
+ * @throws TypeError for a bad field list, rawFields list or allowRaw, as
+ *   validate does. The returned function throws a TypeError for a field
+ *   validation refuses (not listed and not a `raw.` field, a time or date
+ *   field, or with allowRaw false a `raw.` field with no type): the tree was
  *   not validated with these lists.
  */
 function fieldResolver(fields, options) {
     const schema = normalizeSchema(fields);
     const names = fieldNames(fields);
+    const allowRaw = allowRawOption(options);
     const rawSchema = normalizeRawFields(options === null || options === void 0 ? void 0 : options.rawFields);
     return (field) => {
         var _a;
@@ -2622,6 +2640,9 @@ function fieldResolver(fields, options) {
         const type = raw ? rawSchema.get(field) : schema.get(field);
         if (!raw && type === undefined) {
             throw new TypeError(`${field} is not in the field list; resolve the fields of a tree that passed validate with the same lists`);
+        }
+        if (type === undefined && !allowRaw) {
+            throw new TypeError(`${field} has no type in rawFields and allowRaw is false; validate refuses it`);
         }
         if (type === 'time' || type === 'date') {
             throw new TypeError(`${field} is a ${type} field, which queries cannot use; validate refuses it`);
@@ -2750,7 +2771,7 @@ function validate(tree, fields, options) {
                 return;
             case 'ip':
                 if (typeof value !== 'string') {
-                    report('value_type', loc, `${exports.TYPE_LABEL.ip} 欄位的值要加雙引號`);
+                    report('value_type', loc, `${TYPE_LABEL.ip} 欄位的值要加雙引號`);
                     return;
                 }
                 if ((0, ip_js_1.isIP)(value))
@@ -2804,7 +2825,7 @@ function validate(tree, fields, options) {
         const kind = type === 'raw' ? RAW_RULES[node.op] : RULES[type][node.op];
         if (!kind) {
             // raw. fields allow every operator, so only a typed field gets here.
-            const label = type === 'raw' ? 'raw.' : exports.TYPE_LABEL[type];
+            const label = type === 'raw' ? 'raw.' : TYPE_LABEL[type];
             let message;
             if (node.op === '=~')
                 message = `=~ 不能用在${label}欄位，Regex 只能用在字串欄位`;
