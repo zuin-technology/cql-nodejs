@@ -63,10 +63,18 @@ function start(saved) {
   return { state: JSON.parse(JSON.stringify(state)), read };
 }
 const DEFAULT_TEXT = JSON.stringify(FIELDS, null, 2);
-// The default list of the page published before a12dfda: the same, with two other names.
-const EARLIER = { 'doc.subject': 'alert.alert_subject', 'doc.severity': 'alert.severity' };
-const EARLIER_TEXT = JSON.stringify(
-  Object.fromEntries(Object.entries(FIELDS).map(([name, type]) => [EARLIER[name] ?? name, type])), null, 2);
+// The default list of the page published before a12dfda, which "還原預設" saved there.
+const EARLIER_FIELDS = {
+  host_name: 'string', status: 'number', src: 'ip', dest: 'ip', is_blocked: 'boolean',
+  dest_port: 'number', bytes_in: 'number', http_method: 'string', uri_path: 'string',
+  uri_query: 'string', http_user_agent: 'string', http_referrer: 'string',
+  x_forwarded_for: 'string', process_path: 'string', x: 'string',
+  'alert.alert_subject': 'string', 'alert.severity': 'string', timestamp: 'time',
+};
+const EARLIER_TEXT = JSON.stringify(EARLIER_FIELDS, null, 2);
+// The same list with the names of today.
+const RENAMED_TEXT = JSON.stringify(Object.fromEntries(Object.entries(EARLIER_FIELDS).map(([name, type]) =>
+  [{ 'alert.alert_subject': 'doc.subject', 'alert.severity': 'doc.severity' }[name] ?? name, type])), null, 2);
 
 test('index.html starts with the default list and the first example when nothing is saved', () => {
   const { state, read } = start({});
@@ -77,9 +85,9 @@ test('index.html starts with the default list and the first example when nothing
 });
 
 test('index.html keeps a saved field list, with the two earlier names of the default list renamed', () => {
-  assert.notEqual(EARLIER_TEXT, DEFAULT_TEXT);
-  // "還原預設" on the earlier page saved its default list.
-  assert.equal(start({ 'cql.fields': EARLIER_TEXT }).state.fields, DEFAULT_TEXT);
+  // "還原預設" on the earlier page saved its default list: every field of it is kept.
+  assert.equal(start({ 'cql.fields': EARLIER_TEXT }).state.fields, RENAMED_TEXT);
+  assert.deepEqual(Object.keys(JSON.parse(RENAMED_TEXT)).filter((name) => /^(alert|doc)\./.test(name)), ['doc.subject', 'doc.severity']);
   // A list the visitor edited keeps its other fields, their order and the types the visitor gave.
   const edited = JSON.stringify({ host_name: 'string', 'alert.severity': 'number', mine: 'ip', 'Alert.Alert_Subject': 'string' });
   assert.equal(start({ 'cql.fields': edited }).state.fields,

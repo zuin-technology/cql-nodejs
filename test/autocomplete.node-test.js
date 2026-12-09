@@ -357,7 +357,8 @@ test('no AND/OR after an existing AND/OR that joins the next condition', () => {
 });
 
 test('an exact field name comes first', () => {
-  assert.equal(editor('x|').suggest().options[0].value, 'x');
+  // Lists of its own: the default list of index.html once had a field x only for this.
+  assert.equal(cql.suggest('x', 1, { x_forwarded_for: 'string', x: 'string' }).options[0].value, 'x');
   assert.equal(cql.suggest('dest', 4, { dest_port: 'number', dest: 'ip' }).options[0].value, 'dest');
 });
 
