@@ -139,3 +139,12 @@ test('index.html reads what it saved only through savedState', () => {
   assert.deepEqual([...new Set([...rest.matchAll(/\bstore\('([^']+)'/g)].map((m) => m[1]))].sort(),
     ['cql.allowRaw', 'cql.autocomplete', 'cql.fields', 'cql.query', 'cql.rawFields']);
 });
+
+// The page is the demo site as well as a file in a clone, so what it says when
+// dist/cql.js did not load is read by visitors: nothing they cannot act on.
+test('index.html tells a visitor, not a developer, that the validator did not load', () => {
+  const block = html.match(/if \(typeof CQL === 'undefined'\) \{([\s\S]*?)\n  \}/)[1];
+  const message = block.match(/textContent = '([^']+)'/)[1];
+  assert.doesNotMatch(message, /npm|dist|\.js|build/i);
+  assert.match(message, /重新整理/);
+});

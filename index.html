@@ -821,9 +821,11 @@
     }
   }
 
+  // dist/cql.js did not load. On the demo site that is a failed download; in a
+  // clone, a missing file that `npm run build` writes.
   if (typeof CQL === 'undefined') {
     $('status').className = 'status bad';
-    $('status').textContent = '找不到 dist/cql.js，請先執行 npm run build';
+    $('status').textContent = '驗證器沒有載入，請重新整理頁面再試一次。';
     return;
   }
 
