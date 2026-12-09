@@ -1,6 +1,6 @@
 {
   "name": "@zuin-technology/cql",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "CQL parser and validator, with autocomplete and syntax highlighting",
   "license": "MIT",
   "author": "Zuin Technology RD Team <rd@zuin.ai> (https://www.zuin.ai)",
