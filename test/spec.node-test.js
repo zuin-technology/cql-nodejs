@@ -82,6 +82,14 @@ test('every error code of the parser and the validator has a case', () => {
   assert.deepEqual([...validation].sort(), [...new Set(cases.validation.invalid.flatMap((c) => c.errors.map((e) => e.code)))].sort());
 });
 
+test('the package exports the cases and the rules, for other projects to read', () => {
+  // The package can name itself, so this resolves through "exports" as it does for a project that installed it.
+  assert.deepEqual(require('@zuin-technology/cql/spec/cases.json'), cases);
+  assert.equal(require.resolve('@zuin-technology/cql/cql-v3.md'), path.join(ROOT, 'cql-v3.md'));
+  const pkg = require('@zuin-technology/cql/package.json');
+  for (const shipped of ['cql-v3.md', 'spec']) assert.ok(pkg.files.includes(shipped), shipped);
+});
+
 // cql-v3.md says where an error is. The cases must show both kinds of position,
 // or an implementation could follow the document and still differ.
 test('positions: inside the query, or one past its end when something is missing there', () => {

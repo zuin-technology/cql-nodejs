@@ -219,7 +219,7 @@ compiler.resolveField('raw.other') // { field: 'raw.other', name: 'raw.other', r
 
 ## Syntax
 
-See [cql-v3.md](cql-v3.md) (Traditional Chinese). It ends with the grammar in EBNF. [spec/cases.json](spec/cases.json) has test cases as data (queries with their tree or their errors), for implementations in other programming languages.
+See [cql-v3.md](cql-v3.md) (Traditional Chinese). It ends with the grammar in EBNF. [spec/cases.json](spec/cases.json) has test cases as data (queries with their tree or their errors), for implementations in other programming languages. Both ship with the package: `require('@zuin-technology/cql/spec/cases.json')`, and `require.resolve('@zuin-technology/cql/cql-v3.md')` for the path of the rules.
 
 ## License
 

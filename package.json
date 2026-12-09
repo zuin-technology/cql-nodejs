@@ -37,6 +37,8 @@
         "default": "./lib/cjs/index.js"
       }
     },
+    "./spec/cases.json": "./spec/cases.json",
+    "./cql-v3.md": "./cql-v3.md",
     "./package.json": "./package.json"
   },
   "sideEffects": false,
