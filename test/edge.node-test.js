@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parse, check, stringify, checkRegex, isIP, isCidr, quote, toOpenSearch } = require('..');
+const { parse, check, stringify, checkRegex, isIP, isCidr, quote } = require('..');
 
 const FIELDS = {
   host_name: 'string',
@@ -227,10 +227,10 @@ test('quote() escapes backslash before quote', () => {
   assert.equal(quote('C:\\Windows "x"'), '"C:\\\\Windows \\"x\\""');
   // quote() also escapes *, so the text matches exactly with : as well as =
   assert.equal(quote('a*b'), '"a\\*b"');
-  for (const op of ['=', ':']) {
-    assert.deepEqual(toOpenSearch(parse(`host_name ${op} ${quote('C:\\a*"?')}`), FIELDS),
-      { term: { host_name: { value: 'C:\\a*"?' } } }, op);
-  }
+  const text = 'C:\\a*"?';
+  assert.deepEqual(parse(`host_name = ${quote(text)}`).values, [text]);
+  // : keeps the pattern form: the star and the backslash stay escaped, so neither is a wildcard or an escape
+  assert.deepEqual(parse(`host_name : ${quote(text)}`).values, ['C:\\\\a\\*"?']);
 });
 
 test('validation: valid queries', () => {

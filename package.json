@@ -1,15 +1,14 @@
 {
   "name": "@zuin-technology/cql",
   "version": "1.0.0",
-  "description": "CQL v3 parser, validator, and OpenSearch / ClickHouse converter",
+  "description": "CQL v3 parser and validator, with autocomplete and syntax highlighting",
   "license": "MIT",
   "author": "Zuin Technology RD Team <rd@zuin.ai> (https://www.zuin.ai)",
   "keywords": [
     "cql",
     "query-language",
     "parser",
-    "opensearch",
-    "clickhouse"
+    "validator"
   ],
   "homepage": "https://github.com/zuin-technology/cql-nodejs",
   "repository": {

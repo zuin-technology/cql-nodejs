@@ -20,23 +20,19 @@ test('the field-list check in index.html accepts the default fields and refuses 
   assert.throws(() => run({ a: 'keyword' }), /Unknown field type/);
 });
 
-test('index.html examples are all valid and convert to OpenSearch, with and without the nested example', () => {
+test('index.html examples are all valid', () => {
   const examples = literal('EXAMPLES');
   assert.ok(examples.length > 0);
-  const nestedFields = vm.runInNewContext('(' + html.match(/(function nestedFields\(f\) \{[\s\S]*?\n  \})/)[1] + ')');
-  // The checkbox hands this function to convert.
-  assert.match(html, /compiler\.convert\(text, 'opensearch', \$\('nestedMode'\)\.checked \? \{ fieldMap: nestedFields \} : null\)/);
-  for (const q of examples) {
-    const r = cql.check(q, FIELDS);
-    assert.deepEqual(r.errors, [], q);
-    cql.toOpenSearch(r.tree, FIELDS);
-    cql.toOpenSearch(r.tree, FIELDS, { fieldMap: nestedFields });
+  for (const q of examples) assert.deepEqual(cql.check(q, FIELDS).errors, [], q);
+});
+
+test('index.html only calls what the package has', () => {
+  const compiler = new cql.CqlCompiler({});
+  const called = [...html.matchAll(/\b(CQL|compiler)\.([A-Za-z]+)\(/g)].map((m) => [m[1], m[2]]);
+  assert.ok(called.length > 0);
+  for (const [owner, name] of called) {
+    assert.equal(typeof (owner === 'CQL' ? cql : compiler)[name], 'function', `${owner}.${name}`);
   }
-  const last = cql.toOpenSearch(cql.parse(examples[examples.length - 1]), FIELDS, { fieldMap: nestedFields });
-  assert.deepEqual(last.bool.filter, [
-    { wildcard: { subject: { value: '*brute*' } } },
-    { nested: { path: 'entries', query: { bool: { filter: [{ term: { 'entries.src': { value: '192.168.1.65' } } }] } } } },
-  ]);
 });
 
 test('the custom raw field form in index.html offers types setRawFields takes and checks names as it does', () => {

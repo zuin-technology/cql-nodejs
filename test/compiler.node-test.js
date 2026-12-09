@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const cql = require('..');
-const { CqlCompiler, check, toOpenSearch, parse } = cql;
+const { CqlCompiler, check, fieldResolver } = cql;
 
 const FIELDS = { host_name: 'string', status: 'number', src: 'ip', is_blocked: 'boolean', '@timestamp': 'time' };
 
@@ -20,14 +20,19 @@ test('the constructor takes the field mapping and refuses unknown types', () => 
   assert.equal(c.parse('b EXISTS').errors[0].code, 'unknown_field');
 });
 
-test('names that differ only in case are refused; converters use the original case', () => {
+test('names that differ only in case are refused; a query may use any case', () => {
   assert.throws(() => new CqlCompiler({ Host: 'string', host: 'number' }), TypeError);
   assert.throws(() => new CqlCompiler(new Map([['a', 'string'], ['A', 'string']])), TypeError);
   const mapping = { userAgent: 'string' };
   const compiler = new CqlCompiler(mapping);
   mapping.userAgent = 'number'; // later changes to the caller's object do not leak in
-  assert.deepEqual(compiler.convert('useragent = "x"', 'opensearch').query, { term: { userAgent: { value: 'x' } } });
-  assert.equal(compiler.convert('UserAgent = "x"', 'clickhouse').query.sql, '(`userAgent` = {p0:String})');
+  for (const q of ['useragent = "x"', 'UserAgent = "x"']) {
+    const r = compiler.parse(q);
+    assert.equal(r.ok, true, q);
+    // The tree has the name in lowercase; fieldResolver gives the list's spelling back.
+    assert.equal(r.ast.field, 'useragent');
+    assert.equal(fieldResolver({ userAgent: 'string' })(r.ast.field).name, 'userAgent');
+  }
   assert.deepEqual([...compiler.fields], [['useragent', 'string']]);
 });
 
@@ -58,99 +63,16 @@ test('parse returns the AST and every error, without throwing', () => {
   assert.throws(() => compiler.parse(5), TypeError);
 });
 
-test('convert to OpenSearch', () => {
-  const compiler = new CqlCompiler(FIELDS);
-  const r = compiler.convert('host_name : "web*"', 'opensearch');
-  assert.deepEqual(r, { ok: true, query: { wildcard: { host_name: { value: 'web*' } } }, errors: [] });
-  const q = '(status >= 400) AND (src = "1.1.1.1")';
-  const fieldMap = (f) => ({ name: 'entries.' + f.name, nested: 'entries' });
-  assert.deepEqual(compiler.convert(q, 'opensearch', { fieldMap }).query, toOpenSearch(parse(q), FIELDS, { fieldMap }));
-  assert.equal(compiler.convert(q, 'opensearch', { fieldMap }).query.bool.filter[0].nested.path, 'entries');
-  const bad = compiler.convert('status = "404"', 'opensearch');
-  assert.deepEqual([bad.ok, bad.query, bad.errors.map((e) => e.code)], [false, null, ['value_type']]);
-  assert.deepEqual(compiler.convert('status =', 'opensearch').errors.map((e) => e.code), ['missing_value']);
-});
-
-test('convert to ClickHouse', () => {
-  const compiler = new CqlCompiler(FIELDS);
-  assert.deepEqual(compiler.convert('host_name : "web*"', 'clickhouse'),
-    { ok: true, query: { sql: '(`host_name` LIKE {p0:String})', params: { p0: 'web%' } }, errors: [] });
-  assert.deepEqual(compiler.convert('host_name = "a"', 'clickhouse', { paramPrefix: 'q' }).query,
-    { sql: '(`host_name` = {q0:String})', params: { q0: 'a' } });
-  assert.equal(compiler.convert('host_name = "a"', 'opensearch', null).ok, true);
-  assert.equal(compiler.convert('host_name = "a"', 'clickhouse', null).ok, true);
-  const bad = compiler.convert('(NOT src = "x")', 'clickhouse');
-  assert.deepEqual([bad.ok, bad.query, bad.errors.map((e) => e.code)], [false, null, ['invalid_ip']]);
-});
-
-test('convert refuses an unknown target', () => {
-  assert.throws(() => new CqlCompiler(FIELDS).convert('status = 1', 'mysql'), TypeError);
-});
-
-test('convert refuses an unknown option or a bad fieldMap, even when the CQL is invalid', () => {
-  const compiler = new CqlCompiler(FIELDS);
-  for (const cql of ['status = 1', 'status = "x"', 'status =']) {
-    assert.throws(() => compiler.convert(cql, 'clickhouse', { alert: true }), /Unknown option "alert" for convert to clickhouse/, cql);
-    assert.throws(() => compiler.convert(cql, 'opensearch', { alert: true }), /Unknown option "alert" for convert to opensearch/, cql);
-    assert.throws(() => compiler.convert(cql, 'opensearch', { paramPrefix: 'q' }), /Unknown option "paramPrefix"/, cql);
-    assert.throws(() => compiler.convert(cql, 'opensearch', { fieldMap: 'x' }), /fieldMap must be a function/, cql);
-    assert.throws(() => compiler.convert(cql, 'clickhouse', { fieldMap: {} }), /fieldMap must be a function/, cql);
-  }
-  assert.equal(compiler.convert('status = 1', 'opensearch', { alert: undefined, fieldMap: null }).ok, true);
-  assert.throws(() => compiler.convert('status = 1', 'opensearch', () => 1), { message: 'options must be an object, not a function' });
-});
-
-test('convert reads options as the converters do: an inherited fieldMap or paramPrefix counts', () => {
-  class Options {
-    fieldMap(f) { return { name: 'log_' + f.name }; }
-  }
-  class ChOptions {
-    get paramPrefix() { return 'q'; }
-    fieldMap(f) { return { column: 'log_' + f.name }; }
-  }
-  const compiler = new CqlCompiler(FIELDS);
-  assert.deepEqual(compiler.convert('status = 1', 'opensearch', new Options()).query, { term: { log_status: { value: 1 } } });
-  assert.deepEqual(compiler.convert('status = 1', 'opensearch', new Options()).query, toOpenSearch(parse('status = 1'), FIELDS, new Options()));
-  assert.deepEqual(compiler.convert('status = 1', 'clickhouse', new ChOptions()).query, { sql: '(`log_status` = {q0:Int64})', params: { q0: 1 } });
-});
-
-test('convert: fieldMap sees the types set with setRawFields and its column types', () => {
-  const compiler = new CqlCompiler({ Status: 'number' });
-  compiler.setRawFields({ 'raw.Port': 'number' });
-  const seen = [];
-  const fieldMap = (f) => { seen.push(f); return { column: f.raw ? 'extra_' + f.name.slice(4) : f.name, columnType: f.raw ? 'String' : null }; };
-  assert.deepEqual(compiler.convert('(status = 1) AND (raw.Port > 2) AND (raw.x = 3)', 'clickhouse', { fieldMap, paramPrefix: 'q' }).query, {
-    sql: '((`Status` = {q0:Int64}) AND (toFloat64OrNull(`extra_Port`) > {q1:Float64}) AND (toFloat64OrNull(`extra_x`) = {q2:Float64}))',
-    params: { q0: 1, q1: 2, q2: 3 },
-  });
-  assert.deepEqual(seen, [
-    { field: 'status', name: 'Status', raw: false, type: 'number' },
-    { field: 'raw.Port', name: 'raw.Port', raw: true, type: 'number' },
-    { field: 'raw.x', name: 'raw.x', raw: true, type: null },
-  ]);
-  // A CqlError from the caller's own fieldMap is not turned into a query error.
-  const { CqlError } = cql;
-  const mine = new CqlError('mine', 1, 1, 'x');
-  assert.throws(() => compiler.convert('status = 1', 'clickhouse', { fieldMap: () => { throw mine; } }), (e) => e === mine);
-  // A pair the column cannot hold is a TypeError from convert too.
-  assert.throws(() => compiler.convert('status = 1', 'clickhouse', { fieldMap: (f) => ({ column: f.name, columnType: 'IPv6' }) }), TypeError);
-});
-
 test('field lists: Map from another realm, Map-like objects', () => {
   const vm = require('node:vm');
   const foreign = vm.runInNewContext('new Map([["Host", "string"]])');
   assert.equal(foreign instanceof Map, false);
-  assert.deepEqual(new CqlCompiler(foreign).convert('host = "x"', 'opensearch').query, { term: { Host: { value: 'x' } } });
+  assert.equal(new CqlCompiler(foreign).parse('host = "x"').ok, true);
+  assert.equal(fieldResolver(foreign)('host').name, 'Host');
   const inner = new Map([['host', 'string']]);
   const mapLike = { get: (k) => inner.get(k), has: (k) => inner.has(k), entries: () => inner.entries(), keys: () => inner.keys(),
     values: () => inner.values(), forEach: (f) => inner.forEach(f), size: 1, [Symbol.iterator]: () => inner.entries() };
   assert.equal(new CqlCompiler(mapLike).parse('host = "x"').ok, true);
-});
-
-test('a bad paramPrefix is a TypeError even when the CQL is invalid', () => {
-  const compiler = new CqlCompiler(FIELDS);
-  assert.throws(() => compiler.convert('host_name = john', 'clickhouse', { paramPrefix: '1' }), TypeError);
-  assert.throws(() => compiler.convert('host_name = "a"', 'clickhouse', { paramPrefix: '1' }), TypeError);
 });
 
 test('only the first 10 errors carry a suggestion, so huge queries stay fast', () => {
@@ -165,15 +87,14 @@ test('only the first 10 errors carry a suggestion, so huge queries stay fast', (
   assert.ok(ms < 3000, `took ${ms} ms`);
 });
 
-test('changing compiler.fields has no effect on parse or convert', () => {
+test('changing compiler.fields has no effect on parse', () => {
   const compiler = new CqlCompiler({ host_name: 'string' });
   compiler.fields.set('zzz', 'string');
   assert.equal(compiler.parse('zzz = "a"').ok, false);
-  assert.equal(compiler.convert('zzz = "a"', 'opensearch').ok, false);
   assert.equal(compiler.parse('host_name = "a"').ok, true);
 });
 
-test('allowRaw: false allows only the listed fields, in parse, convert, check and the converters', () => {
+test('allowRaw: false allows only the listed fields, in parse, check and validate', () => {
   const F = { host_name: 'string', src: 'ip' };
   const strict = new CqlCompiler(F, { allowRaw: false });
   assert.equal(strict.allowRaw, false);
@@ -185,27 +106,21 @@ test('allowRaw: false allows only the listed fields, in parse, convert, check an
   assert.deepEqual(codes(strict.parse('(host_name = "a") AND (NOT RAW.y EXISTS)')), ['raw_not_allowed']);
   assert.equal(strict.parse('status = 1').errors[0].message, '不認得的欄位 status');
   assert.match(new CqlCompiler(F).parse('status = 1').errors[0].message, /raw\./);
-  for (const target of ['opensearch', 'clickhouse']) {
-    const r = strict.convert('raw.x = 1', target);
-    assert.equal(r.ok, false);
-    assert.deepEqual(codes(r), ['raw_not_allowed']);
-    assert.equal(new CqlCompiler(F).convert('raw.x = 1', target).ok, true);
-  }
-  assert.deepEqual(strict.convert('host_name = "a"', 'opensearch').query, { term: { host_name: { value: 'a' } } });
+  assert.equal(new CqlCompiler(F).parse('raw.x = 1').ok, true);
+  assert.equal(strict.parse('host_name = "a"').ok, true);
 
   assert.deepEqual(codes(cql.check('raw.x = 1', F, { allowRaw: false })), ['raw_not_allowed']);
   assert.equal(cql.check('raw.x = 1', F).ok, true);
-  assert.throws(() => cql.toOpenSearch(cql.parse('raw.x = 1'), F, { allowRaw: false }), (e) => e.code === 'raw_not_allowed');
-  assert.throws(() => cql.toClickHouse(cql.parse('raw.x = 1'), F, { allowRaw: false }), (e) => e.code === 'raw_not_allowed');
+  assert.deepEqual(cql.validate(cql.parse('raw.x = 1'), F, { allowRaw: false }).map((e) => e.code), ['raw_not_allowed']);
+  assert.deepEqual(cql.validate(cql.parse('raw.x = 1'), F), []);
 });
 
-test('allowRaw must be a boolean, and is set on the compiler, not per convert call', () => {
+test('allowRaw must be a boolean', () => {
   const F = { host_name: 'string' };
   for (const bad of ['false', 0, 1, null, 'true']) {
     assert.throws(() => new CqlCompiler(F, { allowRaw: bad }), TypeError, String(bad));
     assert.throws(() => cql.check('a = 1', F, { allowRaw: bad }), TypeError, String(bad));
   }
-  assert.throws(() => new CqlCompiler(F).convert('host_name = "a"', 'opensearch', { allowRaw: false }), /set when creating/);
 });
 
 test('allowRaw cannot be switched on afterwards or by a bad options argument', () => {
@@ -218,8 +133,10 @@ test('allowRaw cannot be switched on afterwards or by a bad options argument', (
     assert.throws(() => new CqlCompiler({ x: 'string' }, bad), TypeError);
     assert.throws(() => cql.check('raw.x = 1', { x: 'string' }, bad), TypeError);
     assert.throws(() => cql.suggest('raw.', 4, { x: 'string' }, bad), TypeError);
-    assert.throws(() => strict.convert('x = "a"', 'opensearch', bad), /options must be an object/);
   }
-  assert.throws(() => strict.convert('x = "a"', 'opensearch', { allowRaw: true }), /creating the CqlCompiler/);
-  assert.equal(strict.convert('x = "a"', 'opensearch', { allowRaw: undefined }).ok, true);
+});
+
+test('the package parses, validates and helps typing; it builds no backend query', () => {
+  for (const name of ['toOpenSearch', 'toClickHouse']) assert.equal(name in cql, false, name);
+  assert.equal('convert' in CqlCompiler.prototype, false);
 });

@@ -1,13 +1,12 @@
 # @zuin-technology/cql
 
-CQL v3 parser, validator, and converter to OpenSearch DSL and ClickHouse SQL, with autocomplete and syntax highlighting for query inputs.
+CQL v3 parser and validator, with autocomplete and syntax highlighting for query inputs.
 
 **[Try it in the browser](https://zuin-technology.github.io/cql-nodejs)**
 
 ## Features
 
 - **Validation**: Syntax, field names and value types, with suggested fixes.
-- **Conversion**: OpenSearch DSL and parameterized ClickHouse SQL.
 - **Editor Support**: Autocomplete, syntax highlighting and multi-line formatting.
 - **No Dependencies**: Node.js and browsers, ESM and CommonJS, TypeScript types.
 
@@ -33,36 +32,27 @@ const cql = new CqlCompiler({ host_name: 'string', status: 'number', src: 'ip' }
 cql.parse('host_name = john')
 // { ok: false, ast: null, errors: [{ code: 'unquoted_string', start: 13, end: 16, message, suggestion: 'host_name = "john"' }] }
 
-cql.convert('(status >= 400) AND (src : "10.0.0.0/8")', 'opensearch').query
-// { bool: { filter: [{ range: { status: { gte: 400 } } }, { term: { src: { value: '10.0.0.0/8' } } }] } }
-
-cql.convert('(status >= 400) AND (src : "10.0.0.0/8")', 'clickhouse').query
-// { sql: '((`status` >= {p0:Int64}) AND (`src` BETWEEN toIPv6({p1:String}) AND toIPv6({p2:String})))',
-//   params: { p0: 400, p1: '10.0.0.0', p2: '10.255.255.255' } }
+cql.parse('(status >= 400) AND (src : "10.0.0.0/8")')
+// { ok: true, errors: [], ast: { type: 'and', items: [
+//   { type: 'compare', field: 'status', op: '>=', values: [400], ... },
+//   { type: 'compare', field: 'src', op: ':', values: ['10.0.0.0/8'], ... }], ... } }
 ```
 
 ### Express
 
 ```js
 import express from 'express'
-import { createClient } from '@clickhouse/client'
 import { CqlCompiler } from '@zuin-technology/cql'
 
 const app = express()
-const clickhouse = createClient()
 const cql = new CqlCompiler({ host_name: 'string', status: 'number', src: 'ip' }, { allowRaw: false })
 
 app.use(express.json())
 
 app.post('/search', async (req, res) => {
-  const { ok, query, errors } = cql.convert(String(req.body?.cql ?? ''), 'clickhouse')
+  const { ok, ast, errors } = cql.parse(String(req.body?.cql ?? ''))
   if (!ok) return res.status(400).json({ errors })
-  const rows = await clickhouse.query({
-    query: `SELECT * FROM logs WHERE ${query.sql} LIMIT 100`,
-    query_params: query.params,
-    format: 'JSONEachRow',
-  })
-  res.json(await rows.json())
+  res.json(await search(ast)) // your own query builder: see "Building a backend query"
 })
 
 app.listen(3000)
@@ -153,7 +143,7 @@ export class CqlInputComponent {
 
 #### `setRawFields(rawFields)`
 
-Gives types to `raw.*` fields, e.g. `{ 'raw.original_src': 'ip' }`. A listed raw field is then checked and suggested as a field of that type (and converted as one for ClickHouse), and may be used even with `allowRaw: false`; other `raw.*` fields stay untyped. Each call replaces the whole list set before (nothing is kept), and `null` or `{}` clears it. Only the `raw.` prefix is case-insensitive. A bad list throws a `TypeError` and keeps the list set before. `compiler.rawFields` returns a copy of the list, with the `raw.` prefix in lowercase.
+Gives types to `raw.*` fields, e.g. `{ 'raw.original_src': 'ip' }`. A listed raw field is then checked and suggested as a field of that type, and may be used even with `allowRaw: false`; other `raw.*` fields stay untyped. Each call replaces the whole list set before (nothing is kept), and `null` or `{}` clears it. Only the `raw.` prefix is case-insensitive. A bad list throws a `TypeError` and keeps the list set before. `compiler.rawFields` returns a copy of the list, with the `raw.` prefix in lowercase.
 
 ```ts
 const compiler = new CqlCompiler({ host_name: 'string' })
@@ -163,12 +153,9 @@ compiler.setRawFields({ 'raw.port': 'number' })  // raw.original_src is untyped 
 compiler.parse('raw.original_src : "abc*"').ok   // true
 ```
 
-For ClickHouse, raw fields are `String` columns by default, typed or not: a typed `ip` raw field is read through `toIPv6OrNull`, a `number` one through `toFloat64OrNull`, and a `boolean` one is compared as the text `true` or `false`. If the column has the type itself, return its `columnType` from [`fieldMap`](#where-fields-are-stored-fieldmap). OpenSearch clauses do not change with the type.
-
 #### Methods
 
 - `parse(cql)`: Returns `{ ok, ast, errors }`.
-- `convert(cql, 'opensearch' | 'clickhouse', options)`: Returns `{ ok, query, errors }`. Options: [`fieldMap`](#where-fields-are-stored-fieldmap), `paramPrefix` (ClickHouse, default `p`). An unknown option throws a `TypeError`.
 - `format(cql, { indent })`: Returns the query on multiple lines (default indent: tab), or `null` on a syntax error.
 - `suggest(cql, caret)`: Returns `{ step, replaceStart, keyword, options, hints }` for the caret.
 - `applySuggestion(cql, caret, option)`: Returns `{ text, caret }` with the option inserted.
@@ -183,49 +170,44 @@ Carets are 0-based UTF-16 offsets (`selectionStart`).
 - `parse(cql)`: Returns the tree; throws `CqlError` on a syntax error.
 - `validate(tree, fields, { source, allowRaw, rawFields })`: Returns field and value errors.
 - `stringify(tree)`, `format(tree, { indent })`: Return CQL text.
-- `toOpenSearch(tree, fields, options)`, `toClickHouse(tree, fields, options)`: Return the query. Both take `fieldMap`, `allowRaw` and `rawFields`; `toClickHouse` also takes `paramPrefix`. An unknown option throws a `TypeError`.
+- `fieldResolver(fields, { rawFields })`: Returns a function from a node's `field` to `{ field, name, raw, type }`; see [Building a backend query](#building-a-backend-query).
 - `highlight(cql)`: Returns `{ kind, text }` tokens for coloring.
 - `suggest`, `applySuggestion`, `finishValue`, `typeChar`: As the methods, with `fields` after `caret` and `{ allowRaw, rawFields }` last.
 - `quote(text)`, `checkRegex(regex)`, `isIP(text)`, `isCidr(text)`.
 
-### Where fields are stored (`fieldMap`)
+### Building a backend query
 
-By default each field is queried by its own name, as the field list spells it (`raw.x` stays `raw.x`), and must be stored as:
+This package does not build an OpenSearch, ClickHouse or any other backend query. Where a field is stored (its name, type and nesting there) belongs to the service that runs the query, so that service builds the query from the validated tree:
 
-| CQL type | OpenSearch mapping | ClickHouse column |
-|---|---|---|
-| `string` | `keyword` | `String` |
-| `number` | numeric | numeric (`Int*`, `UInt*`, `Float*`) |
-| `ip` | `ip` | `IPv6` |
-| `boolean` | `boolean` | `Bool` |
-| `raw.*`, typed or not | any: the clause follows the operator and value | `String` |
+| Node `type` | Properties |
+|---|---|
+| `compare` | `field`, `op` (`=`, `:`, `=~`, `>`, `>=`, `<`, `<=`), `values` (strings, numbers or booleans; more than one only for `=`, `:`, `=~`) |
+| `exists` | `field` |
+| `not` | `item` |
+| `and`, `or` | `items` |
 
-ClickHouse columns may be `Nullable`; `EXISTS` is `IS NOT NULL`, so it only tells rows apart on a `Nullable` column. When the storage differs, pass `fieldMap`. It is called for each condition with the field, `{ field, name, raw, type }`, and returns where the field is:
+Every node also has its position (`start`, `end`, and `fieldLoc`, `opLoc`, `valueLocs` on a `compare`). A string value is the text to match for `=` and the comparisons. For `:` it is a pattern, in which `*` is a wildcard, `\*` a star and `\\` a backslash. For `=~` it is the regex as written; it must match the whole value.
 
-- `field` is the CQL name (lowercase, except after `raw.`), `name` the field list's spelling (for `raw.*`, the CQL name), `raw` whether it is a `raw.*` field, and `type` its CQL type (`null` for an untyped `raw.*` field).
-- OpenSearch: `{ name, nested? }`. With `nested`, `name` is the full path inside it (`entries.src`), and each condition on the field gets its own `nested` query with that path, so two conditions may match different entries.
-- ClickHouse: `{ column, columnType? }`. `columnType` is `String`, `numeric`, `Bool` or `IPv6`; it defaults to the table above. A `String` column may also hold a `number` field (read through `toFloat64OrNull`), an `ip` field (through `toIPv6OrNull`) or a `boolean` field (compared as the text `true` or `false`). Any other pair throws a `TypeError` for a listed field. For a `raw.*` field, whose type may be chosen in the query, it is a `raw_column_type` error instead: `convert` returns it in `errors` and `toClickHouse` throws it as a `CqlError`. It is found only when converting, so `parse`, `check` and autocomplete do not report it, and only the first one is returned. `EXISTS` works on any column.
-- A ClickHouse `column` is written as one quoted identifier, so it cannot be a table alias, a `Map` element (e.g. `raw['x']`) or a JSON subcolumn.
+`fieldResolver` says how the lists know each field, which is what a query builder needs from them:
 
 ```ts
-import { CqlCompiler } from '@zuin-technology/cql'
-import type { ClickHouseColumn, FieldRef, OpenSearchField } from '@zuin-technology/cql'
+import { check, fieldResolver } from '@zuin-technology/cql'
 
-const logs = new CqlCompiler({ 'doc.subject': 'string', src: 'ip', status: 'number' })
+const fields = { userAgent: 'string', status: 'number' }
+const rawFields = { 'raw.port': 'number' }
+const field = fieldResolver(fields, { rawFields })
 
-// doc.x is the root field x; every other field is inside the nested field entries.
-const nestedFields = (f: FieldRef): OpenSearchField =>
-  f.field.startsWith('doc.') ? { name: f.name.slice(4) } : { name: 'entries.' + f.name, nested: 'entries' }
-logs.convert('(doc.subject = "x") AND (src = "1.1.1.1")', 'opensearch', { fieldMap: nestedFields }).query
-// { bool: { filter: [{ term: { subject: { value: 'x' } } },
-//   { nested: { path: 'entries', query: { bool: { filter: [{ term: { 'entries.src': { value: '1.1.1.1' } } }] } } } }] } }
-
-// A table that keeps status as text.
-const textStatus = (f: FieldRef): ClickHouseColumn =>
-  f.field === 'status' ? { column: f.name, columnType: 'String' } : { column: f.name }
-logs.convert('status >= 400', 'clickhouse', { fieldMap: textStatus }).query
-// { sql: '(toFloat64OrNull(`status`) >= {p0:Float64})', params: { p0: 400 } }
+const r = check('(USERAGENT : "curl*") AND (raw.port > 1024)', fields, { rawFields })
+if (r.ok && r.tree.type === 'and') {
+  r.tree.items.map((node) => node.type === 'compare' && field(node.field))
+  // [{ field: 'useragent', name: 'userAgent', raw: false, type: 'string' },
+  //  { field: 'raw.port', name: 'raw.port', raw: true, type: 'number' }]
+}
+field('raw.other') // { field: 'raw.other', name: 'raw.other', raw: true, type: null }
 ```
+
+- `field` is the name in the tree (lowercase, except after `raw.`), `name` the field list's spelling (for `raw.*`, the name in the tree), `raw` whether it is a `raw.*` field, and `type` its CQL type (`null` for a `raw.*` field with no type in `rawFields`).
+- Pass the lists the tree was validated with. A field that validation refuses (not listed and not `raw.*`, or a `time` or `date` field) throws a `TypeError`.
 
 ### Errors
 

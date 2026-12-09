@@ -63,9 +63,6 @@
   #fieldsErr { color: var(--err); font-size: 13px; min-height: 1em; margin-top: 4px; }
   details summary { cursor: pointer; color: var(--muted); font-size: 14px; font-weight: 600; }
   details[open] summary { margin-bottom: 8px; }
-  .opts { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; font-size: 13px; color: var(--muted); margin-bottom: 8px; }
-  .opts label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
-  #osOut { max-height: 520px; }
   .qwrap { position: relative; }
   .qwrap #query { display: block; }
   /* Syntax highlighting: the textarea's text is transparent over a colored copy (.hl) behind it. */
@@ -114,7 +111,7 @@
 <body>
 <main>
   <h1>CQL v3 驗證器</h1>
-  <p class="sub">邊打邊檢查：先解析語法，再用右邊的欄位清單檢查型別，正確時轉成 OpenSearch 查詢。規則見 cql-v3.md。</p>
+  <p class="sub">邊打邊檢查：先解析語法，再用右邊的欄位清單檢查型別。規則見 cql-v3.md。</p>
 
   <div class="grid">
     <div>
@@ -139,18 +136,6 @@
           <pre id="preview"></pre>
         </div>
         <ul id="errors" class="errors"></ul>
-      </section>
-
-      <section id="osWrap" hidden>
-        <div class="row">
-          <h2>OpenSearch 查詢</h2>
-          <button id="copyOs" type="button">複製</button>
-        </div>
-        <div class="opts">
-          <label><input type="checkbox" id="nestedMode"> nested 範例（<code>doc.</code> 是根欄位，其他欄位在 <code>entries</code> 的 nested 裡）</label>
-        </div>
-        <pre id="osOut"></pre>
-        <p class="meta">只有查詢完全正確時才會產生。索引的欄位型別要和 CQL 型別一致：字串是 keyword、數字是數值型別、IP 是 ip、布林是 boolean。欄位名稱照欄位清單的寫法，<code>raw.x</code> 就是 <code>raw.x</code>；要改名或放進 nested 欄位，傳 <code>fieldMap</code>（見 README）。</p>
       </section>
 
       <section id="outWrap" hidden>
@@ -228,11 +213,6 @@
     'raw.Custom_Field = "abc"',
     '(doc.subject : "*brute*") AND (src = "192.168.1.65")'
   ];
-
-  /** The README's fieldMap example: doc.x is the root field x, every other field is inside the nested field entries. */
-  function nestedFields(f) {
-    return f.field.indexOf('doc.') === 0 ? { name: f.name.slice(4) } : { name: 'entries.' + f.name, nested: 'entries' };
-  }
 
   /** Types offered for a custom raw field (time and date are not supported in queries). */
   var RAW_TYPES = ['string', 'number', 'ip', 'boolean'];
@@ -389,7 +369,6 @@
     $('errors').textContent = '';
     $('previewWrap').hidden = true;
     $('outWrap').hidden = true;
-    $('osWrap').hidden = true;
 
     if (!text.trim()) {
       status.className = 'status idle';
@@ -427,9 +406,6 @@
     if (errors.length === 0) {
       status.className = 'status ok';
       status.textContent = '✓ 正確';
-      var query = compiler.convert(text, 'opensearch', $('nestedMode').checked ? { fieldMap: nestedFields } : null).query;
-      $('osOut').textContent = JSON.stringify({ query: query }, null, 2);
-      $('osWrap').hidden = false;
       return;
     }
     status.className = 'status bad';
@@ -856,23 +832,6 @@
     store('cql.autocomplete', acOn.checked ? '1' : '0');
     $('acKeys').hidden = !acOn.checked;
     acHide();
-  });
-  $('nestedMode').checked = load('cql.nestedMode') === '1';
-  $('nestedMode').addEventListener('change', function () {
-    store('cql.nestedMode', $('nestedMode').checked ? '1' : '0');
-    run();
-  });
-  $('copyOs').addEventListener('click', function () {
-    var btn = $('copyOs');
-    function done(ok) {
-      btn.textContent = ok ? '已複製' : '複製失敗';
-      setTimeout(function () { btn.textContent = '複製'; }, 1200);
-    }
-    try {
-      navigator.clipboard.writeText($('osOut').textContent).then(function () { done(true); }, function () { done(false); });
-    } catch (e) {
-      done(false);
-    }
   });
   fieldsEl.addEventListener('input', function () { store('cql.fields', fieldsEl.value); run(); });
   $('allowRaw').checked = load('cql.allowRaw') !== '0';

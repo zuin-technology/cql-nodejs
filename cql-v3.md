@@ -203,7 +203,7 @@ CQL v3 的語法規格，依之後的決定和目前的解析器實作整理。�
     * 程式端用 `compiler.setRawFields({"raw.original_src": "ip"})` 指定；每次呼叫都整份取代前一次的設定，不會累加，所以加入或移除時都要傳完整的清單
 * 欄位名稱只能有英文字母、數字、`_`，用 `.` 分段，每一段的開頭可以是英文字母、`_` 或 `@`（不能是數字），例如 `@timestamp`、`doc.subject`
 * `and`、`or`、`not`、`exists`、`true`、`false` 是保留字（不分大小寫，例如 `Exists` 也是），不能當欄位名稱
-* 欄位存在哪裡由呼叫端決定（README 的 `fieldMap`），查詢的寫法不變。有些欄位可能在 nested 欄位裡，一筆資料有好幾筆項目，例如 README 範例：`doc.` 開頭的是根欄位，其他欄位在 `entries` 裡：
+* 欄位存在哪裡由執行查詢的服務決定，查詢的寫法不變。有些欄位可能在 nested 欄位裡，一筆資料有好幾筆項目，例如 `doc.` 開頭的是根欄位，其他欄位在 `entries` 裡：
   * nested 裡的欄位，型別和可以使用的 operator 跟原本的欄位相同
   * 可以和根欄位搭配使用，例如 `(doc.subject = "brute force") AND (src = "192.168.1.65")`
   * 多個 nested 欄位的條件**不需要落在同一筆項目**上，每個條件各自比對。例如一筆資料的 `entries` 有兩筆項目 ①`{src: 1.1.1.1, user: admin}` ②`{src: 2.2.2.2, user: root}`，查詢 `(src = "1.1.1.1") AND (user = "root")` 會找到這筆資料：①符合 src、②符合 user

@@ -14,7 +14,7 @@ export interface CompareNode extends Loc {
   type: 'compare';
   field: string;
   op: Op;
-  /** Strings are decoded per operator; see README "樹". */
+  /** Strings are decoded per operator; see README "Building a backend query". */
   values: Value[];
   fieldLoc: Loc;
   opLoc: Loc;
@@ -45,11 +45,12 @@ export type FieldType = 'string' | 'number' | 'ip' | 'boolean' | 'time' | 'date'
 export type Fields = Record<string, FieldType> | ReadonlyMap<string, FieldType>;
 
 /**
- * A CQL field as the converters see it: what a `fieldMap` option is given to
- * say where the field is stored.
+ * What the lists say about one field of a validated tree: enough for the
+ * service that runs the query to find where the field is stored. See
+ * fieldResolver.
  */
 export interface FieldRef {
-  /** As parsed: lowercase, except the part after `raw.`, which keeps its case. */
+  /** As parsed (a node's `field`): lowercase, except the part after `raw.`, which keeps its case. */
   field: string;
   /** The field list's spelling for a listed field; the parsed name for a `raw.` field. */
   name: string;

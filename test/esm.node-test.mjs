@@ -21,16 +21,10 @@ test('ESM and CommonJS export the same names', () => {
 
 test('CqlCompiler works through the ESM entry', () => {
   const compiler = new CqlCompiler({ host_name: 'string', src: 'ip' });
-  const r = compiler.convert('(host_name : "web*") AND (NOT src : "10.0.0.0/8")', 'opensearch');
+  const r = compiler.parse('(host_name : "web*") AND (NOT src : "10.0.0.0/8")');
   assert.equal(r.ok, true);
-  assert.deepEqual(r.query, {
-    bool: {
-      filter: [
-        { wildcard: { host_name: { value: 'web*' } } },
-        { bool: { must_not: [{ term: { src: { value: '10.0.0.0/8' } } }] } },
-      ],
-    },
-  });
+  assert.deepEqual(r.ast.items.map((n) => n.type), ['compare', 'not']);
+  assert.deepEqual(r.ast.items[0].values, ['web*']);
   assert.deepEqual(compiler.parse('"web"').errors.map((e) => e.code), ['missing_field']);
 });
 
