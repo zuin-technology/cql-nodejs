@@ -227,6 +227,57 @@
   /** ac.active for the "+ custom raw field" row, above the options. */
   var RAW_INDEX = -1;
 
+  /**
+   * The two names of the default list that changed (a12dfda). The page before
+   * that saved under the same keys, so a list it saved may still have the
+   * earlier names.
+   */
+  var RENAMED = { 'alert.alert_subject': 'doc.subject', 'alert.severity': 'doc.severity' };
+  var EARLIER_NAME = /alert\.(alert_subject|severity)/i;
+
+  /** A saved field list with the earlier names renamed; the same text when there is nothing to rename. */
+  function renameFields(text) {
+    var list;
+    try { list = JSON.parse(text); } catch (e) { return text; }
+    if (!list || typeof list !== 'object' || Array.isArray(list)) return text;
+    var out = {}, changed = false;
+    Object.keys(list).forEach(function (name) {
+      var to = RENAMED[name.toLowerCase()];
+      if (to && !(to in list)) { out[to] = list[name]; changed = true; } else out[name] = list[name];
+    });
+    return changed ? JSON.stringify(out, null, 2) : text;
+  }
+
+  /**
+   * What the page starts with, from what it saved (`load` reads one key).
+   * The field list is saved when the visitor edits it or presses "還原預設", the
+   * query every time it is checked, also when the page opens. A saved query
+   * that uses an earlier name is dropped: it would give unknown_field.
+   * This is the only place that reads what was saved, and it has no DOM in it:
+   * test/index-html.node-test.js runs the script up to `var $`.
+   */
+  function savedState(load) {
+    var state = {
+      fields: JSON.stringify(DEFAULT_FIELDS, null, 2),
+      query: EXAMPLES[0],
+      rawFields: {},
+      autocomplete: load('cql.autocomplete') !== '0',
+      allowRaw: load('cql.allowRaw') !== '0'
+    };
+    var fields = load('cql.fields');
+    if (fields) state.fields = renameFields(fields);
+    var query = load('cql.query');
+    if (query !== null && !EARLIER_NAME.test(query)) state.query = query;
+    // The saved raw list, if it is one the form could have made; anything else is dropped.
+    try {
+      var raw = JSON.parse(load('cql.rawFields') || '{}');
+      if (raw && typeof raw === 'object' && !Array.isArray(raw) && Object.keys(raw).every(function (k) {
+        return /^raw\./.test(k) && RAW_NAME.test(k.slice(4)) && RAW_TYPES.indexOf(raw[k]) !== -1;
+      })) state.rawFields = raw;
+    } catch (e) { /* not JSON */ }
+    return state;
+  }
+
   var $ = function (id) { return document.getElementById(id); };
   var queryEl = $('query'), fieldsEl = $('fields');
   /** Custom raw fields: name → type. The whole object goes to compiler.setRawFields on every change. */
@@ -783,18 +834,10 @@
     exBox.appendChild(b);
   });
 
-  // The saved list, if it is one the form could have made; anything else is dropped.
-  try {
-    var savedRaw = JSON.parse(load('cql.rawFields') || '{}');
-    if (savedRaw && typeof savedRaw === 'object' && !Array.isArray(savedRaw) && Object.keys(savedRaw).every(function (k) {
-      return /^raw\./.test(k) && RAW_NAME.test(k.slice(4)) && RAW_TYPES.indexOf(savedRaw[k]) !== -1;
-    })) rawFields = savedRaw;
-  } catch (e) { /* not JSON */ }
-
-  var savedFields = load('cql.fields');
-  fieldsEl.value = savedFields || JSON.stringify(DEFAULT_FIELDS, null, 2);
-  var savedQuery = load('cql.query');
-  queryEl.value = savedQuery !== null ? savedQuery : EXAMPLES[0];
+  var saved = savedState(load);
+  rawFields = saved.rawFields;
+  fieldsEl.value = saved.fields;
+  queryEl.value = saved.query;
 
   queryEl.addEventListener('input', function () {
     if (ac.editing) return;
@@ -826,7 +869,7 @@
     if (ev.shiftKey && ev.altKey && ev.code === 'KeyF') { ev.preventDefault(); formatQuery(); }
   });
   window.addEventListener('resize', function () { if (ac.shown) acRender(); });
-  acOn.checked = load('cql.autocomplete') !== '0';
+  acOn.checked = saved.autocomplete;
   $('acKeys').hidden = !acOn.checked;
   acOn.addEventListener('change', function () {
     store('cql.autocomplete', acOn.checked ? '1' : '0');
@@ -834,7 +877,7 @@
     acHide();
   });
   fieldsEl.addEventListener('input', function () { store('cql.fields', fieldsEl.value); run(); });
-  $('allowRaw').checked = load('cql.allowRaw') !== '0';
+  $('allowRaw').checked = saved.allowRaw;
   $('allowRaw').addEventListener('change', function () {
     store('cql.allowRaw', $('allowRaw').checked ? '1' : '0');
     run();
