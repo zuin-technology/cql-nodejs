@@ -2,6 +2,8 @@
 
 CQL v3 parser and validator, with autocomplete and syntax highlighting for query inputs.
 
+**[Try it in the browser](https://zuin-technology.github.io/cql-nodejs)**
+
 ## Features
 
 - **Validation**: Syntax, field names and value types, with suggested fixes.
@@ -225,9 +227,10 @@ This project is licensed under the [MIT License](LICENSE).
 
 ## Contributing
 
-Contributions are welcome! Please open an issue or submit a pull request on [GitHub](https://github.com/zuin-technology/cql-nodejs). Run `npm test`. To try the validator in a browser, open `index.html` from a clone of the repository; it loads `dist/cql.js`.
+Contributions are welcome! Please open an issue or submit a pull request on [GitHub](https://github.com/zuin-technology/cql-nodejs). Run `npm test`. `index.html` is the [demo page](https://zuin-technology.github.io/cql-nodejs); it loads `dist/cql.js`. GitHub Pages publishes the root of `main`, so every file of the repository is on that site.
 
 ## Links
 
+- [Demo](https://zuin-technology.github.io/cql-nodejs)
 - [Homepage](https://github.com/zuin-technology/cql-nodejs)
 - [Issues](https://github.com/zuin-technology/cql-nodejs/issues)
