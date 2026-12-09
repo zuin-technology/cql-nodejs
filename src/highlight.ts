@@ -42,7 +42,7 @@ type Expect = 'field' | 'operator' | 'value' | 'logic';
  * (AND OR NOT in any case, EXISTS in upper case), `string`, `number`,
  * `boolean`, `paren`, `comma`, `space` and `invalid`: something the parser
  * would refuse at that place, e.g. an unquoted word as a value
- * (host_name = brian), lower-case exists, a comma or OR between values
+ * (host_name = john), lower-case exists, a comma or OR between values
  * outside / inside a list, or a character CQL does not use.
  *
  *   highlight('status >= 500').map((t) => t.kind)

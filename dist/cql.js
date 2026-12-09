@@ -617,7 +617,7 @@ function finishValue(text, caret, fields, options) {
     }
     if (isList && !maskQuotes(text.slice(ctx.valueStart, pos)).masked.includes(')')) {
         const close = skipSpaces(text, pos);
-        // More values after the caret, e.g. ("brian|", "wayne"): not the end of the value.
+        // More values after the caret, e.g. ("john|", "jane"): not the end of the value.
         if (close < text.length && text[close] !== ')')
             return null;
         // Where the last item ends: (1, 2 |  ->  the ")" goes right after 2.
@@ -1283,7 +1283,7 @@ const NUMBER = /^-?\d+(\.\d+)?$/;
  * (AND OR NOT in any case, EXISTS in upper case), `string`, `number`,
  * `boolean`, `paren`, `comma`, `space` and `invalid`: something the parser
  * would refuse at that place, e.g. an unquoted word as a value
- * (host_name = brian), lower-case exists, a comma or OR between values
+ * (host_name = john), lower-case exists, a comma or OR between values
  * outside / inside a list, or a character CQL does not use.
  *
  *   highlight('status >= 500').map((t) => t.kind)
@@ -1944,7 +1944,7 @@ const STRING_MODE = {
 const BARE_TAIL = /[A-Za-z0-9_.:/*@\\-]|\p{L}/u;
 /** Deeper nesting is refused so the recursive parser cannot overflow the call stack. */
 const MAX_DEPTH = 100;
-const MISSING_FIELD = '少了欄位：條件要寫成「欄位 運算子 值」，例如 host_name = "brian"；不支援全文搜尋';
+const MISSING_FIELD = '少了欄位：條件要寫成「欄位 運算子 值」，例如 host_name = "john"；不支援全文搜尋';
 // The guard names the keyword, so a false result does not rule out other keywords.
 const isKw = (t, kw) => t.type === 'keyword' && t.kw === kw;
 /** Field names are case-insensitive, except the part after `raw.`. */
@@ -1985,7 +1985,7 @@ class Parser {
         const f = this.parseFilter();
         const n = this.lx.peek();
         if (isKw(n, 'AND') || isKw(n, 'OR')) {
-            this.fail('unparenthesized', f.start, f.end, `用了 ${n.kw} 時，每個條件都要用括號包起來，例如 (host_name = "brian") ${n.kw} (status = 404)`);
+            this.fail('unparenthesized', f.start, f.end, `用了 ${n.kw} 時，每個條件都要用括號包起來，例如 (host_name = "john") ${n.kw} (status = 404)`);
         }
         return f;
     }
@@ -2098,7 +2098,7 @@ class Parser {
             if (!(e instanceof errors_js_1.CqlError))
                 throw e;
         }
-        return this.fail('not_outside_paren', kw.start, kw.end, 'NOT 要放在括號裡的第一個，例如 (NOT host_name = "brian")', suggestion);
+        return this.fail('not_outside_paren', kw.start, kw.end, 'NOT 要放在括號裡的第一個，例如 (NOT host_name = "john")', suggestion);
     }
     // filter = field compare value | field match values | field "EXISTS" (uppercase only)
     parseFilter() {
@@ -2332,12 +2332,12 @@ class Parser {
         if (cs[j] === '~') {
             this.fail('range_not_supported', start, end, '不支援範圍 a~b；請用 >= 和 <=，IP 寫成 (field >= "a") AND (field <= "b")');
         }
-        // v3 wrote wildcards as = brian*; a wildcard now needs :, which has the same length.
+        // v3 wrote wildcards as = john*; a wildcard now needs :, which has the same length.
         // Not for a word that starts like a number or IP (: has no wildcard there).
         const op = this.op;
         const wildcard = !!op && op.op === '=' && text.includes('*') && !/^[0-9-]/.test(text);
         if (wildcard)
-            message += '；萬用字元要用 :，例如 host_name : ("brian*", "wayne*")';
+            message += '；萬用字元要用 :，例如 host_name : ("john*", "jane*")';
         const ambiguous = text.includes('\\') || (cs[end] === ',' && !inList);
         if (ambiguous)
             this.fail('unquoted_string', start, end, message);
@@ -2499,7 +2499,7 @@ function quote(text) {
 }
 /**
  * Quote text where `*` has no special meaning (`=`, comparisons) or where it
- * should stay a wildcard (suggestions for an unquoted `brian*`): only `\`
+ * should stay a wildcard (suggestions for an unquoted `john*`): only `\`
  * and `"` are escaped.
  */
 function quoteText(text) {
@@ -2861,11 +2861,11 @@ function stringify(node) {
  * indented inside its parentheses. parse(format(tree)) gives the same tree as
  * parse(stringify(tree)).
  *
- *   ((host_name = "brian") OR (host_name = "wayne")) AND (status = 404)
+ *   ((host_name = "john") OR (host_name = "jane")) AND (status = 404)
  *   →
  *   (
- *   	(host_name = "brian") OR
- *   	(host_name = "wayne")
+ *   	(host_name = "john") OR
+ *   	(host_name = "jane")
  *   ) AND
  *   (status = 404)
  *

@@ -4,15 +4,15 @@ CQL v3 的語法規格，依之後的決定和目前的解析器實作整理。�
 
 ## 基本說明
 
-* 每一個 filter 都是由 `field` `operator` `values` 組合，例如 `host_name = "brian"`
+* 每一個 filter 都是由 `field` `operator` `values` 組合，例如 `host_name = "john"`
 * 三條原則：
   1. **值的型別看寫法**：加雙引號的是字串，沒加的是數字或 `true`、`false`。IP、網段、路徑、網址都算字串，一律加引號
   2. **比對方式看運算子**：完全相等用 `=`、萬用字元和網段用 `:`、Regex 用 `=~`、大小比較用 `>` `>=` `<` `<=`，不看值長什麼樣子
   3. **欄位型別只用來檢查**：先拆完查詢，再用欄位型別判斷運算子能不能用、值合不合法，不合就報錯
-* 不同的 filter 可以使用 AND 或 OR 接起來，但是一旦使用 AND 或 OR，就一定要使用括弧，像是這樣：`(host_name = "brian") OR (host_name = "wayne")`
+* 不同的 filter 可以使用 AND 或 OR 接起來，但是一旦使用 AND 或 OR，就一定要使用括弧，像是這樣：`(host_name = "john") OR (host_name = "jane")`
 * field 和 `AND`、`OR`、`NOT` 不分大小寫，`EXISTS` 只能寫大寫
-  * `HOST_NAME = "brian"`、`Host_Name = "brian"` 都等同 `host_name = "brian"`
-  * `(host_name = "brian") and (status = 404)` 等同 `(host_name = "brian") AND (status = 404)`
+  * `HOST_NAME = "john"`、`Host_Name = "john"` 都等同 `host_name = "john"`
+  * `(host_name = "john") and (status = 404)` 等同 `(host_name = "john") AND (status = 404)`
   * `x_forwarded_for EXISTS` 才對；`x_forwarded_for exists`、`x_forwarded_for Exists` 會報錯，並附上改成大寫的建議寫法
 * 運算子前後的空白可有可無，`status=404` 等同 `status = 404`
 
@@ -23,8 +23,8 @@ CQL v3 的語法規格，依之後的決定和目前的解析器實作整理。�
 
   | 運算子 | 意思 | 可用的欄位型別 | 範例 |
   |---|---|---|---|
-  | `=` | 完全相等 | 字串、數字、IP、布林 | `host_name = "brian"`、`status = 404` |
-  | `:` | 字串：萬用字元，值裡的 `*` 代表任意字元；IP：網段 | 字串、IP | `host_name : "brian*"`、`src : "192.168.0.0/16"` |
+  | `=` | 完全相等 | 字串、數字、IP、布林 | `host_name = "john"`、`status = 404` |
+  | `:` | 字串：萬用字元，值裡的 `*` 代表任意字元；IP：網段 | 字串、IP | `host_name : "john*"`、`src : "192.168.0.0/16"` |
   | `>` `>=` `<` `<=` | 大小比較 | 數字、IP | `status >= 500` |
   | `=~` | Regex，要符合整個值 | 字串 | `host_name =~ "web[0-9]+"` |
   | `EXISTS` | 欄位存在，後面不接值（只能大寫） | 全部 | `x_forwarded_for EXISTS` |
@@ -34,14 +34,14 @@ CQL v3 的語法規格，依之後的決定和目前的解析器實作整理。�
   2. 不受 field 型別限制的 operator：`EXISTS`，任何型別的 field 都能使用
 * 第一種：受 field 型別限制的 operator
   * string field 支援 3 種 operator 方式:
-    1. 等於 `=`，完全相等，搜尋主機名稱為 brian `host_name = "brian"`
-       * `=` 沒有萬用字元，`*` 是一般字元，`host_name = "brian*"` 只會找到值剛好是 brian* 的 log
-    2. 萬用字元 `:`，值裡的 `*` 代表任意長度（含 0 個）的任意字元，搜尋主機名稱開頭為 brian `host_name : "brian*"`
+    1. 等於 `=`，完全相等，搜尋主機名稱為 john `host_name = "john"`
+       * `=` 沒有萬用字元，`*` 是一般字元，`host_name = "john*"` 只會找到值剛好是 john* 的 log
+    2. 萬用字元 `:`，值裡的 `*` 代表任意長度（含 0 個）的任意字元，搜尋主機名稱開頭為 john `host_name : "john*"`
        * 只有 `*` 是萬用字元，`?` 是一般字元
-       * 要比對字面上的 `*` 請寫 `\*`，搜尋開頭為 brian*（第一個星號是內容） `host_name : "brian\**"`
-       * 值裡沒有 `*` 時跟 `=` 一樣是完全相等，`host_name : "brian"` 等同 `host_name = "brian"`
+       * 要比對字面上的 `*` 請寫 `\*`，搜尋開頭為 john*（第一個星號是內容） `host_name : "john\**"`
+       * 值裡沒有 `*` 時跟 `=` 一樣是完全相等，`host_name : "john"` 等同 `host_name = "john"`
     3. Regex `=~`，搜尋主機名稱為 web 加上數字 `host_name =~ "web[0-9]+"`
-       * Regex 必須符合整個值，不是只符合其中一段。例如 `=~ "brian"` 只會找到值剛好是 brian 的 log，要找開頭為 brian 請用 `=~ "brian.*"`，包含 brian 請用 `=~ ".*brian.*"`
+       * Regex 必須符合整個值，不是只符合其中一段。例如 `=~ "john"` 只會找到值剛好是 john 的 log，要找開頭為 john 請用 `=~ "john.*"`，包含 john 請用 `=~ ".*john.*"`
        * 可以使用的語法：
          * `.` 任意一個字元，搜尋 web 加上任意一個字元 `host_name =~ "web."`
          * `*` 前一個字元出現 0 次以上，搜尋開頭為 /api/ 的路徑 `uri_path =~ "/api/.*"`
@@ -96,18 +96,18 @@ CQL v3 的語法規格，依之後的決定和目前的解析器實作整理。�
 ## Values 說明
 
 * 值的寫法要跟欄位型別一致
-  * 字串欄位（包含 IP 欄位）的值一律加雙引號：`host_name = "brian"`、`src = "192.168.1.65"`
+  * 字串欄位（包含 IP 欄位）的值一律加雙引號：`host_name = "john"`、`src = "192.168.1.65"`
   * 數字和布林欄位的值不加引號，不允許寫成字串：`status = 404`、`is_blocked = true`
-  * `status = "404"`、`is_blocked = "true"`、`host_name = 404`、`host_name = brian` 都會報錯，並提示正確寫法
+  * `status = "404"`、`is_blocked = "true"`、`host_name = 404`、`host_name = john` 都會報錯，並提示正確寫法
   * 不支援單引號 `'`
 * values 區分大小寫，萬用字元和 Regex 也一樣
-  * `host_name = "Brian"` 找不到值為 `brian` 的 log
-  * `host_name : "Brian*"` 找不到值為 `brian01` 的 log
-  * 要同時找大小寫，可以輸入多個值 `host_name : ("Brian*", "brian*")`，或使用 Regex `host_name =~ "[Bb]rian.*"`
+  * `host_name = "John"` 找不到值為 `john` 的 log
+  * `host_name : "John*"` 找不到值為 `john01` 的 log
+  * 要同時找大小寫，可以輸入多個值 `host_name : ("John*", "john*")`，或使用 Regex `host_name =~ "[Jj]ohn.*"`
 * 空字串 `""` 比對值為空的 log，例如 `x_forwarded_for = ""`；跟「欄位不存在」是兩件事，後者請用 `(NOT x_forwarded_for EXISTS)`
 * values 可以用括號包起來、用逗號 `,` 分隔輸入多個值，只要符合其中一個即符合
   * 搜尋狀態碼為 401、403 或 404 `status = (401, 403, 404)`，等同 `(status = 401) OR (status = 403) OR (status = 404)`
-  * 搜尋主機名稱開頭為 brian 或 wayne `host_name : ("brian*", "wayne*")`
+  * 搜尋主機名稱開頭為 john 或 jane `host_name : ("john*", "jane*")`
   * 搜尋來源 IP 在 10.0.0.0/8 或 192.168.0.0/16 網段內 `src : ("10.0.0.0/8", "192.168.0.0/16")`
   * 只有 `=`、`:`、`=~` 可以輸入多個值，`>`、`>=`、`<`、`<=` 只能輸入一個
   * 至少要兩個值，只有一個值時不要加括號，例如 `status = (401)` 會報錯
@@ -128,7 +128,7 @@ CQL v3 的語法規格，依之後的決定和目前的解析器實作整理。�
   * 搜尋路徑為 C:\Windows\System32\cmd.exe `process_path = "C:\\Windows\\System32\\cmd.exe"`
   * 搜尋路徑為 \\server\share `uri_path = "\\\\server\\share"`
   * 搜尋 user agent 為 say "hi" `http_user_agent = "say \"hi\""`
-  * 搜尋開頭為 brian*（第一個星號是內容） `host_name : "brian\**"`
+  * 搜尋開頭為 john*（第一個星號是內容） `host_name : "john\**"`
   * `uri_path = "C:\Windows"` 會報錯「認不得的跳脫 \W」，並提示改成 `"C:\\Windows"`
   * `uri_path = "C:\Windows\"` 會報錯「字串沒有結束」，因為結尾的 `\"` 是跳脫的雙引號
   * 不需要 `\,`：值都在雙引號裡，逗號就是逗號；寫了 `\,` 會報錯
@@ -137,12 +137,12 @@ CQL v3 的語法規格，依之後的決定和目前的解析器實作整理。�
 ## 邏輯運算子
 
 * 支援 3 種 logical operator，不分大小寫：
-  1. `AND`：前後條件都符合，搜尋主機名稱為 brian 且狀態碼為 404 `(host_name = "brian") AND (status = 404)`
-  2. `OR`：前後條件符合其中一個，搜尋主機名稱為 brian 或 wayne `(host_name = "brian") OR (host_name = "wayne")`
-  3. `NOT`：條件相反，搜尋主機名稱不是 brian `(NOT host_name = "brian")`
+  1. `AND`：前後條件都符合，搜尋主機名稱為 john 且狀態碼為 404 `(host_name = "john") AND (status = 404)`
+  2. `OR`：前後條件符合其中一個，搜尋主機名稱為 john 或 jane `(host_name = "john") OR (host_name = "jane")`
+  3. `NOT`：條件相反，搜尋主機名稱不是 john `(NOT host_name = "john")`
      * `NOT` 要放在括弧裡的第一個，只有一個條件時也要加括弧
-       * 錯誤：`NOT host_name = "brian"`、`NOT (host_name = "brian")`（會報錯並提示改成 `(NOT host_name = "brian")`）
-       * 正確：`(NOT host_name = "brian")`
+       * 錯誤：`NOT host_name = "john"`、`NOT (host_name = "john")`（會報錯並提示改成 `(NOT host_name = "john")`）
+       * 正確：`(NOT host_name = "john")`
      * `NOT` 只否定緊接在後面的一個條件，同一層括弧裡不能再接 `AND`、`OR`
        * 錯誤：`(NOT (http_method = "GET") AND (status = 200))`
        * 否定整組：`(NOT ((http_method = "GET") AND (status = 200)))`
@@ -152,19 +152,19 @@ CQL v3 的語法規格，依之後的決定和目前的解析器實作整理。�
        * 錯誤：`src = NOT "1.1.1.1"`、`src : ("1.1.1.0/24", NOT "1.1.1.3")`
        * 正確：`(NOT src = "1.1.1.1")`、`(src : "1.1.1.0/24") AND (NOT src = "1.1.1.3")`
 * 括弧規則：
-  * 只有一個 filter 時可以不加括弧，例如 `host_name = "brian"`；但有 `NOT` 時一定要，例如 `(NOT host_name = "brian")`
-  * 使用 `AND` 或 `OR` 時，每個 filter 都要用括弧包起來，例如 `(host_name = "brian") AND (status = 404)`
+  * 只有一個 filter 時可以不加括弧，例如 `host_name = "john"`；但有 `NOT` 時一定要，例如 `(NOT host_name = "john")`
+  * 使用 `AND` 或 `OR` 時，每個 filter 都要用括弧包起來，例如 `(host_name = "john") AND (status = 404)`
   * 同一層括弧內不能混用 `AND` 和 `OR`，要用括弧分組
-    * 錯誤：`(host_name = "brian") OR (host_name = "wayne") AND (status = 404)`
-    * 正確：`((host_name = "brian") OR (host_name = "wayne")) AND (status = 404)`
-    * 正確：`(host_name = "brian") OR ((host_name = "wayne") AND (status = 404))`
+    * 錯誤：`(host_name = "john") OR (host_name = "jane") AND (status = 404)`
+    * 正確：`((host_name = "john") OR (host_name = "jane")) AND (status = 404)`
+    * 正確：`(host_name = "john") OR ((host_name = "jane") AND (status = 404))`
   * 同一層括弧內使用相同的 logical operator 可以連續接，例如 `(status = 401) OR (status = 403) OR (status = 404)`
   * 括弧最多 100 層
 * 搭配範例：
   * 搜尋沒有 x_forwarded_for 欄位的 log `(NOT x_forwarded_for EXISTS)`
   * 搜尋外部來源造成的錯誤請求 `(status >= 400) AND (NOT src : "192.168.0.0/16")`
   * 排除 GET 且狀態碼為 200 的請求 `(NOT ((http_method = "GET") AND (status = 200)))`
-  * 搜尋 brian 或 wayne 主機上的登入失敗 `(host_name = ("brian", "wayne")) AND (uri_path : "*/login*") AND (status = 401)`
+  * 搜尋 john 或 jane 主機上的登入失敗 `(host_name = ("john", "jane")) AND (uri_path : "*/login*") AND (status = 401)`
   * 搜尋路徑剛好是 /admin/login.php `uri_path = "/admin/login.php"`
   * 搜尋傳輸量介於 100 到 500、且不是內網來源 `(bytes_in >= 100) AND (bytes_in <= 500) AND (NOT src : "10.0.0.0/8")`
 
@@ -213,13 +213,13 @@ CQL v3 的語法規格，依之後的決定和目前的解析器實作整理。�
 
 | v3 原本 | 這版 |
 |---|---|
-| `host_name = brian` | `host_name = "brian"` |
-| `host_name = brian*` | `host_name : "brian*"` |
-| `host_name = brian\*`（星號是內容） | `host_name = "brian*"` |
+| `host_name = john` | `host_name = "john"` |
+| `host_name = john*` | `host_name : "john*"` |
+| `host_name = john\*`（星號是內容） | `host_name = "john*"` |
 | `host_name = /web[0-9]+/` | `host_name =~ "web[0-9]+"` |
 | `uri_path = /\/api\/.*/` | `uri_path =~ "/api/.*"` |
 | `status = 401,403,404` | `status = (401, 403, 404)` |
-| `host_name = brian*,wayne*` | `host_name : ("brian*", "wayne*")` |
+| `host_name = john*,jane*` | `host_name : ("john*", "jane*")` |
 | `bytes_in = 100~500` | `(bytes_in >= 100) AND (bytes_in <= 500)` |
 | `bytes_in = 0, 100~500` | `(bytes_in = 0) OR ((bytes_in >= 100) AND (bytes_in <= 500))` |
 | `src = 192.168.1.65` | `src = "192.168.1.65"` |
@@ -227,7 +227,7 @@ CQL v3 的語法規格，依之後的決定和目前的解析器實作整理。�
 | `src = 192.168.1.65,10.0.0.0/8` | `src : ("192.168.1.65", "10.0.0.0/8")` |
 | `uri_query = id=1\,2\,3` | `uri_query = "id=1,2,3"` |
 | `uri_path = C:\\Windows` | `uri_path = "C:\\Windows"` |
-| `NOT (host_name = brian)` | `(NOT host_name = "brian")` |
+| `NOT (host_name = john)` | `(NOT host_name = "john")` |
 | `status = "404"`（允許） | `status = 404`（數字加引號會報錯） |
 | 不支援 IP 起訖範圍 | `(src >= "10.0.0.5") AND (src <= "10.0.0.20")` |
 
@@ -238,7 +238,7 @@ CQL v3 的語法規格，依之後的決定和目前的解析器實作整理。�
 | # | 事項 | 結論 | 狀態 |
 |---|---|---|---|
 | 1 | 萬用字元用哪個運算子 | `:`，值裡的 `*` 是萬用字元，字面上的星號寫 `\*`；`=` 是完全相等，`*` 是一般字元 | 已定 |
-| 2 | 多個值怎麼寫 | 括號加逗號 `(a, b)`，`=`、`:`、`=~` 都可以用，例如 `status = (401, 403)`、`host_name : ("brian*", "wayne*")`；`>`、`>=`、`<`、`<=` 只能接一個值 | 已定 |
+| 2 | 多個值怎麼寫 | 括號加逗號 `(a, b)`，`=`、`:`、`=~` 都可以用，例如 `status = (401, 403)`、`host_name : ("john*", "jane*")`；`>`、`>=`、`<`、`<=` 只能接一個值 | 已定 |
 | 3 | 數字範圍 | 不支援 `a~b`，用 `>=`、`<=` 組合 | 已定 |
 | 4 | IP 網段用哪個運算子 | 目前用 `:` | 待討論 |
 | 5 | IP 起訖範圍 | 目前 `>`、`>=`、`<`、`<=` 可以用在 IP 欄位 | 待討論 |

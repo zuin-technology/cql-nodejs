@@ -79,11 +79,11 @@ export interface FormatOptions {
  * indented inside its parentheses. parse(format(tree)) gives the same tree as
  * parse(stringify(tree)).
  *
- *   ((host_name = "brian") OR (host_name = "wayne")) AND (status = 404)
+ *   ((host_name = "john") OR (host_name = "jane")) AND (status = 404)
  *   →
  *   (
- *   	(host_name = "brian") OR
- *   	(host_name = "wayne")
+ *   	(host_name = "john") OR
+ *   	(host_name = "jane")
  *   ) AND
  *   (status = 404)
  *

@@ -9,7 +9,7 @@ const FIELDS = { host_name: 'string', uri_path: 'string', status: 'number', scor
 const ch = (q) => toClickHouse(parse(q), FIELDS);
 
 test('= is equality; several values are IN; values are always parameters', () => {
-  assert.deepEqual(ch('host_name = "brian*"'), { sql: '(`host_name` = {p0:String})', params: { p0: 'brian*' } });
+  assert.deepEqual(ch('host_name = "john*"'), { sql: '(`host_name` = {p0:String})', params: { p0: 'john*' } });
   assert.deepEqual(ch('status = (401, 403)'), { sql: '(`status` IN ({p0:Int64}, {p1:Int64}))', params: { p0: 401, p1: 403 } });
   assert.deepEqual(ch('score = 1.5'), { sql: '(`score` = {p0:Float64})', params: { p0: 1.5 } });
   assert.deepEqual(ch('is_blocked = false'), { sql: '(`is_blocked` = {p0:Bool})', params: { p0: false } });

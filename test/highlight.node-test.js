@@ -22,7 +22,7 @@ test('fields, operators, values, keywords and punctuation', () => {
 });
 
 test('invalid: unquoted strings where a value goes, and characters CQL does not use', () => {
-  assert.deepEqual(kinds('host_name = brian'), ['host_name:field', '=:operator', 'brian:invalid']);
+  assert.deepEqual(kinds('host_name = john'), ['host_name:field', '=:operator', 'john:invalid']);
   assert.deepEqual(kinds('a != 1'), ['a:field', '!:invalid', '=:operator', '1:number']);
   assert.deepEqual(kinds("host_name = 'a'"), ['host_name:field', '=:operator', "':invalid", 'a:invalid', "':invalid"]);
 });

@@ -11,7 +11,7 @@ export function quote(text: string): string {
 
 /**
  * Quote text where `*` has no special meaning (`=`, comparisons) or where it
- * should stay a wildcard (suggestions for an unquoted `brian*`): only `\`
+ * should stay a wildcard (suggestions for an unquoted `john*`): only `\`
  * and `"` are escaped.
  */
 export function quoteText(text: string): string {

@@ -39,9 +39,9 @@ test('parse returns the AST and every error, without throwing', () => {
   assert.deepEqual(ok.errors, []);
 
   // syntax error: no AST, one error with a suggestion
-  const bad = compiler.parse('host_name = brian');
+  const bad = compiler.parse('host_name = john');
   assert.deepEqual([bad.ok, bad.ast, bad.errors.map((e) => e.code)], [false, null, ['unquoted_string']]);
-  assert.equal(bad.errors[0].suggestion, 'host_name = "brian"');
+  assert.equal(bad.errors[0].suggestion, 'host_name = "john"');
 
   // field and value errors: the AST is kept, every error is listed
   const wrong = compiler.parse('(status = "404") AND (nope = 1) AND (@timestamp EXISTS)');
@@ -99,7 +99,7 @@ test('field lists: Map from another realm, Map-like objects', () => {
 
 test('a bad paramPrefix is a TypeError even when the CQL is invalid', () => {
   const compiler = new CqlCompiler(FIELDS);
-  assert.throws(() => compiler.convert('host_name = brian', 'clickhouse', { paramPrefix: '1' }), TypeError);
+  assert.throws(() => compiler.convert('host_name = john', 'clickhouse', { paramPrefix: '1' }), TypeError);
   assert.throws(() => compiler.convert('host_name = "a"', 'clickhouse', { paramPrefix: '1' }), TypeError);
 });
 

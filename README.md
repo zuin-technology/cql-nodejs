@@ -30,8 +30,8 @@ import { CqlCompiler } from '@zuin-technology/cql'
 
 const cql = new CqlCompiler({ host_name: 'string', status: 'number', src: 'ip' })
 
-cql.parse('host_name = brian')
-// { ok: false, ast: null, errors: [{ code: 'unquoted_string', start: 13, end: 17, message, suggestion: 'host_name = "brian"' }] }
+cql.parse('host_name = john')
+// { ok: false, ast: null, errors: [{ code: 'unquoted_string', start: 13, end: 16, message, suggestion: 'host_name = "john"' }] }
 
 cql.convert('(status >= 400) AND (src : "10.0.0.0/8")', 'opensearch').query
 // { bool: { filter: [{ range: { status: { gte: 400 } } }, { term: { src: { value: '10.0.0.0/8' } } }] } }

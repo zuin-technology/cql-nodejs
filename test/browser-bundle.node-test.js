@@ -18,10 +18,10 @@ test('bundle runs without Node globals and matches the Node module', () => {
   const fields = { host_name: 'string', status: 'number', src: 'ip', is_blocked: 'boolean' };
   const inputs = [
     '(status = (401, 403)) AND (NOT src : "192.168.0.0/16")',
-    'host_name : "brian*"',
+    'host_name : "john*"',
     'NOT (src = "1.1.1.1")',
     'bytes_in = 1~5',
-    'host_name = brian',
+    'host_name = john',
     'status = "404"',
     'host_name =~ "^web\\d+$"',
     '"mimikatz"',

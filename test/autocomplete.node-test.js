@@ -100,10 +100,10 @@ test('operator options follow the field type', () => {
 test('build a query by picking and typing', () => {
   const e = editor('|').type('hos').pick('host_name').pick(':');
   assert.equal(e.state, 'host_name : "|"');
-  e.type('brian*').enter().pick('AND');
-  assert.equal(e.state, '(host_name : "brian*") AND (|)');
+  e.type('john*').enter().pick('AND');
+  assert.equal(e.state, '(host_name : "john*") AND (|)');
   e.type('sta').pick('status').pick('>=').type('500').enter();
-  assert.equal(e.state, '(host_name : "brian*") AND (status >= 500) |');
+  assert.equal(e.state, '(host_name : "john*") AND (status >= 500) |');
   valid(e.text);
 });
 
@@ -150,10 +150,10 @@ test('comma outside quotes starts or extends a value list; inside quotes it is t
   assert.equal(nums.text, 'status = (401, 403, 404) ');
   valid(nums.text);
 
-  const strings = editor('host_name : "brian*"|').type(',wayne*');
-  assert.equal(strings.state, 'host_name : ("brian*", "wayne*|")');
+  const strings = editor('host_name : "john*"|').type(',jane*');
+  assert.equal(strings.state, 'host_name : ("john*", "jane*|")');
   strings.enter();
-  assert.equal(strings.state, 'host_name : ("brian*", "wayne*") |');
+  assert.equal(strings.state, 'host_name : ("john*", "jane*") |');
   valid(strings.text);
 
   const inQuote = editor('uri_query = "id=1|"').type(',2');
@@ -226,8 +226,8 @@ test('bad arguments are TypeErrors', () => {
 test('typing the quotes and parentheses yourself gives the same query as relying on the inserted ones', () => {
   const typed = (start, chars) => editor(start).type(chars).text;
   // After picking ':' the text is host_name : "|"
-  assert.equal(typed('host_name : "|"', '"brian*"'), 'host_name : "brian*"');
-  assert.equal(typed('host_name : "|"', '("brian*", "wayne*")'), 'host_name : ("brian*", "wayne*")');
+  assert.equal(typed('host_name : "|"', '"john*"'), 'host_name : "john*"');
+  assert.equal(typed('host_name : "|"', '("john*", "jane*")'), 'host_name : ("john*", "jane*")');
   assert.equal(typed('uri_query = "|"', '("id=1,2,3", "id=4")'), 'uri_query = ("id=1,2,3", "id=4")');
   assert.equal(typed('src : "|"', '("10.0.0.0/8", "192.168.0.0/16")'), 'src : ("10.0.0.0/8", "192.168.0.0/16")');
   assert.equal(typed('host_name = "a"|', ',"b")'), 'host_name = ("a", "b")');
@@ -235,7 +235,7 @@ test('typing the quotes and parentheses yourself gives the same query as relying
   assert.equal(typed('status = |', '401, 403'), 'status = (401, 403)');
   // After picking AND the text is (...) AND (|)
   assert.equal(typed('(status = 1) AND (|)', 'status = 2)'), '(status = 1) AND (status = 2)');
-  for (const q of ['host_name : ("brian*", "wayne*")', 'uri_query = ("id=1,2,3", "id=4")', 'status = (401, 403)']) valid(q);
+  for (const q of ['host_name : ("john*", "jane*")', 'uri_query = ("id=1,2,3", "id=4")', 'status = (401, 403)']) valid(q);
 });
 
 test('typeChar leaves a character alone where it is ordinary text', () => {
@@ -342,7 +342,7 @@ test('allowRaw: false hides raw. and flags a raw. field', () => {
 });
 
 test('Enter inside a value list that goes on after the caret does nothing', () => {
-  assert.equal(AC.finishValue('host_name = ("brian", "wayne")', 19, FIELDS), null);
+  assert.equal(AC.finishValue('host_name = ("john", "jane")', 18, FIELDS), null);
   assert.equal(AC.finishValue('status = (1, 2)', 12, FIELDS), null);
   assert.equal(AC.finishValue('(status = (401, 403, 404)) AND (x = "a")', 20, FIELDS), null);
   assert.equal(editor('status = ( 1 , 2| )').enter().state, 'status = ( 1 , 2) |');

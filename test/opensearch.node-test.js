@@ -17,7 +17,7 @@ const FIELDS = {
 const os = (cql, options) => toOpenSearch(parse(cql), FIELDS, options);
 
 test('= on each field type is an exact term', () => {
-  assert.deepEqual(os('host_name = "Brian"'), { term: { host_name: { value: 'Brian' } } });
+  assert.deepEqual(os('host_name = "John"'), { term: { host_name: { value: 'John' } } });
   assert.deepEqual(os('status = 404'), { term: { status: { value: 404 } } });
   assert.deepEqual(os('src = "192.168.1.65"'), { term: { src: { value: '192.168.1.65' } } });
   assert.deepEqual(os('is_blocked = false'), { term: { is_blocked: { value: false } } });
@@ -29,7 +29,7 @@ test('decoded string values are sent, not the escaped text', () => {
   assert.deepEqual(os('host_name = "say \\"hi\\""'), { term: { host_name: { value: 'say "hi"' } } });
   // with = both * and \* are a plain star, ? is always a plain character
   assert.deepEqual(os('uri_path = "a\\*b?"'), { term: { uri_path: { value: 'a*b?' } } });
-  assert.deepEqual(os('host_name = "brian*"'), { term: { host_name: { value: 'brian*' } } });
+  assert.deepEqual(os('host_name = "john*"'), { term: { host_name: { value: 'john*' } } });
 });
 
 test('several values with = become terms', () => {
@@ -38,23 +38,23 @@ test('several values with = become terms', () => {
 });
 
 test(': on a string field with * is a case-sensitive wildcard', () => {
-  assert.deepEqual(os('host_name : "brian*"'), { wildcard: { host_name: { value: 'brian*' } } });
+  assert.deepEqual(os('host_name : "john*"'), { wildcard: { host_name: { value: 'john*' } } });
   // \* is a literal star, ? is literal in CQL and must be escaped for Lucene
-  assert.deepEqual(os('host_name : "brian\\**"'), { wildcard: { host_name: { value: 'brian\\**' } } });
+  assert.deepEqual(os('host_name : "john\\**"'), { wildcard: { host_name: { value: 'john\\**' } } });
   assert.deepEqual(os('uri_path : "*?id=*"'), { wildcard: { uri_path: { value: '*\\?id=*' } } });
   assert.deepEqual(os('uri_path : "C:\\\\*"'), { wildcard: { uri_path: { value: 'C:\\\\*' } } });
 });
 
 test(': on a string field without * is an exact term of the decoded text', () => {
-  assert.deepEqual(os('host_name : "brian\\*"'), { term: { host_name: { value: 'brian*' } } });
+  assert.deepEqual(os('host_name : "john\\*"'), { term: { host_name: { value: 'john*' } } });
   assert.deepEqual(os('uri_path : "C:\\\\x?"'), { term: { uri_path: { value: 'C:\\x?' } } });
   assert.deepEqual(os('host_name : ("a", "b\\*")'), { terms: { host_name: ['a', 'b*'] } });
 });
 
 test(': with several values and a wildcard is a bool.should', () => {
-  assert.deepEqual(os('host_name : ("brian*", "wayne")'), {
+  assert.deepEqual(os('host_name : ("john*", "jane")'), {
     bool: {
-      should: [{ wildcard: { host_name: { value: 'brian*' } } }, { term: { host_name: { value: 'wayne' } } }],
+      should: [{ wildcard: { host_name: { value: 'john*' } } }, { term: { host_name: { value: 'jane' } } }],
       minimum_should_match: 1,
     },
   });

@@ -28,11 +28,11 @@ const cmp = (field, op, ...values) => ({ type: 'compare', field, op, values });
 
 test('解析會過 (14)', async (t) => {
   const cases = [
-    ['HOST_NAME = "brian"', cmp('host_name', '=', 'brian')],
+    ['HOST_NAME = "john"', cmp('host_name', '=', 'john')],
     ['status=404', cmp('status', '=', 404)],
     ['bytes_in = -5', cmp('bytes_in', '=', -5)],
     ['is_blocked = true', cmp('is_blocked', '=', true)],
-    ['host_name : "brian\\**"', cmp('host_name', ':', 'brian\\**')],
+    ['host_name : "john\\**"', cmp('host_name', ':', 'john\\**')],
     ['uri_path =~ ".*\\.php.*"', cmp('uri_path', '=~', '.*\\.php.*')],
     ['status = (401, 403, 404)', cmp('status', '=', 401, 403, 404)],
     ['x_forwarded_for EXISTS', { type: 'exists', field: 'x_forwarded_for' }],
@@ -44,10 +44,10 @@ test('解析會過 (14)', async (t) => {
       type: 'and',
       items: [cmp('status', '>=', 400), { type: 'not', item: cmp('src', ':', '192.168.0.0/16') }],
     }],
-    ['((host_name = "brian") OR (host_name = "wayne")) AND (status = 401)', {
+    ['((host_name = "john") OR (host_name = "jane")) AND (status = 401)', {
       type: 'and',
       items: [
-        { type: 'or', items: [cmp('host_name', '=', 'brian'), cmp('host_name', '=', 'wayne')] },
+        { type: 'or', items: [cmp('host_name', '=', 'john'), cmp('host_name', '=', 'jane')] },
         cmp('status', '=', 401),
       ],
     }],
@@ -59,14 +59,14 @@ test('解析會過 (14)', async (t) => {
 
 test('解析要報錯 (20)', async (t) => {
   const cases = [
-    ['host_name = brian', 'unquoted_string', 13],
+    ['host_name = john', 'unquoted_string', 13],
     ['is_blocked = TRUE', 'unquoted_string', 14],
     ["src = '1.1.1.1'", 'single_quote', 7],
     ['uri_path = "C:\\Windows"', 'unknown_escape', 15],
     ['uri_path = "C:\\Windows\\"', 'unterminated_string', 12],
-    ['host_name = "brian" AND status = 404', 'unparenthesized', 1],
+    ['host_name = "john" AND status = 404', 'unparenthesized', 1],
     ['(a = "1") OR (b = "2") AND (c = "3")', 'mixed_and_or', 24],
-    ['NOT host_name = "brian"', 'not_outside_paren', 1],
+    ['NOT host_name = "john"', 'not_outside_paren', 1],
     ['(status >= 400) AND NOT (src : "192.168.0.0/16")', 'not_outside_paren', 21],
     ['bytes_in = 100~500', 'range_not_supported', 15],
     ['"mimikatz"', 'missing_field', 1],
@@ -76,7 +76,7 @@ test('解析要報錯 (20)', async (t) => {
     ['status = (401)', 'values_too_few', 10],
     ['status = (401 AND 403)', 'values_separator', 15],
     ['()', 'empty_parens', 2],
-    ['(host_name = "brian"', 'missing_rparen', 21],
+    ['(host_name = "john"', 'missing_rparen', 20],
     ['host_name', 'missing_operator', 10],
     ['host_name = "a" "b"', 'unexpected_token', 17],
   ];
@@ -116,10 +116,10 @@ test('驗證要報錯 (10)', async (t) => {
   }
 });
 
-test('錯誤格式範例：unquoted_string 13–17 和建議寫法', () => {
-  const r = check('host_name = brian', FIELDS);
+test('錯誤格式範例：unquoted_string 13–16 和建議寫法', () => {
+  const r = check('host_name = john', FIELDS);
   assert.deepEqual(r.errors, [{
-    code: 'unquoted_string', start: 13, end: 17, message: '字串要加雙引號', suggestion: 'host_name = "brian"',
+    code: 'unquoted_string', start: 13, end: 16, message: '字串要加雙引號', suggestion: 'host_name = "john"',
   }]);
 });
 

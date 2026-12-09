@@ -209,16 +209,16 @@
   };
 
   var EXAMPLES = [
-    'host_name = "brian"',
-    'host_name : "brian*"',
-    'host_name : "brian\\**"',
+    'host_name = "john"',
+    'host_name : "john*"',
+    'host_name : "john\\**"',
     'host_name =~ "web[0-9]+"',
     'uri_path =~ ".*\\.php.*"',
     'process_path = "C:\\\\Windows\\\\System32\\\\cmd.exe"',
-    '(host_name = "brian") AND (status = 404)',
-    '((host_name = "brian") OR (host_name = "wayne")) AND (status = 404)',
+    '(host_name = "john") AND (status = 404)',
+    '((host_name = "john") OR (host_name = "jane")) AND (status = 404)',
     '(status = (401, 403, 404)) AND (NOT src : "192.168.0.0/16")',
-    '(host_name = ("brian", "wayne")) AND (uri_path : "*/login*") AND (status = 401)',
+    '(host_name = ("john", "jane")) AND (uri_path : "*/login*") AND (status = 401)',
     '(bytes_in >= 100) AND (bytes_in <= 500)',
     '(NOT src = "1.1.1.1")',
     '((NOT src = "1.1.1.1") AND (status = 404))',

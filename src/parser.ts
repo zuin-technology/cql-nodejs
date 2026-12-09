@@ -39,7 +39,7 @@ const BARE_TAIL = /[A-Za-z0-9_.:/*@\\-]|\p{L}/u;
 /** Deeper nesting is refused so the recursive parser cannot overflow the call stack. */
 const MAX_DEPTH = 100;
 
-const MISSING_FIELD = '少了欄位：條件要寫成「欄位 運算子 值」，例如 host_name = "brian"；不支援全文搜尋';
+const MISSING_FIELD = '少了欄位：條件要寫成「欄位 運算子 值」，例如 host_name = "john"；不支援全文搜尋';
 
 // The guard names the keyword, so a false result does not rule out other keywords.
 const isKw = <K extends Keyword>(t: Token, kw: K): t is TokenOf<'keyword'> & { kw: K } =>
@@ -85,7 +85,7 @@ class Parser {
     const n = this.lx.peek();
     if (isKw(n, 'AND') || isKw(n, 'OR')) {
       this.fail('unparenthesized', f.start, f.end,
-        `用了 ${n.kw} 時，每個條件都要用括號包起來，例如 (host_name = "brian") ${n.kw} (status = 404)`);
+        `用了 ${n.kw} 時，每個條件都要用括號包起來，例如 (host_name = "john") ${n.kw} (status = 404)`);
     }
     return f;
   }
@@ -193,7 +193,7 @@ class Parser {
       if (!(e instanceof CqlError)) throw e;
     }
     return this.fail('not_outside_paren', kw.start, kw.end,
-      'NOT 要放在括號裡的第一個，例如 (NOT host_name = "brian")', suggestion);
+      'NOT 要放在括號裡的第一個，例如 (NOT host_name = "john")', suggestion);
   }
 
   // filter = field compare value | field match values | field "EXISTS" (uppercase only)
@@ -427,11 +427,11 @@ class Parser {
       this.fail('range_not_supported', start, end,
         '不支援範圍 a~b；請用 >= 和 <=，IP 寫成 (field >= "a") AND (field <= "b")');
     }
-    // v3 wrote wildcards as = brian*; a wildcard now needs :, which has the same length.
+    // v3 wrote wildcards as = john*; a wildcard now needs :, which has the same length.
     // Not for a word that starts like a number or IP (: has no wildcard there).
     const op = this.op;
     const wildcard = !!op && op.op === '=' && text.includes('*') && !/^[0-9-]/.test(text);
-    if (wildcard) message += '；萬用字元要用 :，例如 host_name : ("brian*", "wayne*")';
+    if (wildcard) message += '；萬用字元要用 :，例如 host_name : ("john*", "jane*")';
     const ambiguous = text.includes('\\') || (cs[end] === ',' && !inList);
     if (ambiguous) this.fail('unquoted_string', start, end, message);
     let suggestion: string | undefined = this.lx.replace(start, end, quoteText(text));
