@@ -249,3 +249,76 @@ CQL v3 的語法規格，依之後的決定和目前的解析器實作整理。�
 | 11 | 數字、布林的值加引號（例如 `status = "404"`） | 不允許，報錯 | 已定 |
 | 12 | `NOT` 的位置 | 放在括號裡的第一個，例如 `(NOT src = "1.1.1.1")`，只有一個條件時也要括號 | 已定 |
 | 13 | `EXISTS` 的大小寫 | 只能寫大寫 `EXISTS`，其他寫法報 `exists_case`；`AND`、`OR`、`NOT` 和欄位名稱仍不分大小寫 | 已定 |
+
+## 文法
+
+給要用其他程式語言實作 CQL 的人。前面各節是寫查詢的說明；哪些寫法合法，以這一節的文法和下面的規則為準。
+
+```ebnf
+query      = filter | group , [ and_tail | or_tail ] ;
+and_tail   = "AND" , group , { "AND" , group } ;
+or_tail    = "OR" , group , { "OR" , group } ;
+group      = "(" , ( negation | query ) , ")" ;
+negation   = "NOT" , ( filter | group ) ;
+filter     = field , "EXISTS"
+           | field , compare_op , value
+           | field , match_op , ( value | values ) ;
+values     = "(" , value , "," , value , { "," , value } , ")" ;
+value      = string | number | "true" | "false" ;
+compare_op = ">" | ">=" | "<" | "<=" ;
+match_op   = "=" | ":" | "=~" ;
+
+field      = name , { "." , name } ;
+name       = name_start , { name_char } ;
+name_start = letter | "_" | "@" ;
+name_char  = letter | digit | "_" ;
+number     = [ "-" ] , digit , { digit } , [ "." , digit , { digit } ] ;
+string     = '"' , { plain_char | escape } , '"' ;
+plain_char = ? 任何字元，除了 " 和 \ ? ;
+escape     = "\" , ? 任何字元 ? ;
+letter     = ? A 到 Z、a 到 z ? ;
+digit      = ? 0 到 9 ? ;
+```
+
+文法沒有寫到的規則：
+
+* 上半部（`query` 到 `match_op`）排列的是詞，詞和詞之間可以有空白，也可以沒有；下半部（`field` 以下）各是一個詞，詞的中間不能有空白
+  * 空白是這些字元（Unicode code point）：U+0009 到 U+000D、U+0020、U+00A0、U+1680、U+2000 到 U+200A、U+2028、U+2029、U+202F、U+205F、U+3000、U+FEFF
+  * 每個詞都讀到最長：`=~`、`>=`、`<=` 不會拆成 `=`、`>`、`<` 和後面的字元；名稱和數字讀到不能再讀為止
+    * `(a = 1)AND(b = 2)` 可以不加空白
+    * `a EXISTS`、`(NOT a = 1)` 的空白不能省：`aEXISTS` 是一個名稱；`(NOTa = 1)` 的欄位是 `NOTa`，沒有否定
+* `AND`、`OR`、`NOT` 不分大小寫；`EXISTS` 只能大寫；`true`、`false` 只能小寫
+* 沒有 `.` 的名稱如果不分大小寫等於 `and`、`or`、`not`、`exists`、`true`、`false`，就不是 `field`；有 `.` 的名稱都是 `field`，例如 `a.exists`、`and.x`
+* `number` 轉成 IEEE 754 雙精度浮點數後，絕對值不能超過 9007199254740991；小數最多 20 位
+* `string` 裡的 `escape`：在 `=~` 後面，`\` 後面可以是任何字元；在其他運算子後面，`\` 後面只能是 `\`、`"`、`*`
+* `group` 最多 100 層，`values` 的括號不算
+* 文法只管寫法。欄位在不在清單裡、型別和值合不合、IP、網段、Regex 的檢查見前面各節，各種錯誤的代碼和位置見測試案例
+
+## 測試案例
+
+`spec/cases.json` 是資料形式的測試案例，各種程式語言的實作跑同一份，結果要相同。
+
+* `syntax.valid`：語法正確的查詢 `cql` 和解析出來的樹 `tree`
+  * 樹的節點：
+
+    | `type` | 其他屬性 |
+    |---|---|
+    | `compare` | `field`、`op`、`values`（陣列，只有一個值時也是） |
+    | `exists` | `field` |
+    | `not` | `item` |
+    | `and`、`or` | `items` |
+
+  * `field` 轉成小寫；`raw.` 開頭的只有 `raw` 轉成小寫，後面照原樣，例如 `RAW.Custom_Field` 是 `raw.Custom_Field`
+  * 字串的值照 Values 說明的跳脫表：`=` 和 `>`、`>=`、`<`、`<=` 是還原後的文字；`:` 把 `\"` 還原成 `"`，`\*` 和 `\\` 照原樣留著，沒有跳脫的 `*` 是萬用字元；`=~` 是引號裡的原文
+  * 數字的值是數字，`-0` 是 `0`，`007` 是 `7`
+  * 只包著一個條件的括號不會留在樹裡，例如 `((a = 1))` 的樹和 `a = 1` 相同；`AND`、`OR` 照寫法分層，例如 `(a = 1) AND ((b = 2) AND (c = 3))` 是兩層
+  * 案例的樹不含位置
+* `syntax.invalid`：語法錯誤的查詢 `cql` 和錯誤 `error`（`code`、`start`、`end`）
+  * 只回報從頭讀起遇到的第一個錯誤
+  * 位置從 1 開始，以 Unicode code point 計算，`end` 是錯誤的最後一個字元
+* `validation.fields`：驗證案例用的欄位清單，欄位名稱對型別
+* `validation.valid`：語法和驗證都通過的查詢
+* `validation.invalid`：語法正確、驗證有錯的查詢和全部的錯誤 `errors`，照條件和值在查詢裡出現的順序
+* 驗證案例的 `rawFields` 是指定型別的 `raw.` 欄位；`allowRaw` 是 `false` 時，沒有指定型別的 `raw.` 欄位不能用（沒寫就是可以用）
+* 錯誤訊息和建議寫法的文字不在案例裡，每個實作可以有自己的文字
+* 每一種錯誤代碼至少有一個案例

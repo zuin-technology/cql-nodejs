@@ -42,7 +42,8 @@
   "sideEffects": false,
   "files": [
     "lib",
-    "cql-v3.md"
+    "cql-v3.md",
+    "spec"
   ],
   "scripts": {
     "clean": "node -e \"require('fs').rmSync('lib', { recursive: true, force: true })\"",

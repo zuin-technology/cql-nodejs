@@ -215,7 +215,7 @@ field('raw.other') // { field: 'raw.other', name: 'raw.other', raw: true, type: 
 
 ## Syntax
 
-See [cql-v3.md](cql-v3.md) (Traditional Chinese).
+See [cql-v3.md](cql-v3.md) (Traditional Chinese). It ends with the grammar in EBNF. [spec/cases.json](spec/cases.json) has test cases as data (queries with their tree or their errors), for implementations in other programming languages.
 
 ## License
 

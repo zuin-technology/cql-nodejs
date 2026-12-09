@@ -1,14 +1,19 @@
 'use strict';
 
-// The test cases ("測試案例") of the first CQL v3 spec, updated for the later decisions:
-// several values use commas, NOT goes inside the parentheses, no a~b ranges,
-// no full-text search.
+// spec/cases.json holds the language's test cases as data, so that another
+// implementation of CQL (in any programming language) can run the same ones.
+// This file runs them against this package. The format is described in
+// cql-v3.md ("測試案例").
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
 const { parse, check, CqlError } = require('..');
 
-const FIELDS = { host_name: 'string', status: 'number', src: 'ip', is_blocked: 'boolean' };
+const ROOT = path.join(__dirname, '..');
+const cases = JSON.parse(fs.readFileSync(path.join(ROOT, 'spec', 'cases.json'), 'utf8'));
+const FIELDS = cases.validation.fields;
 
 /** Drop position info so trees compare on meaning only. */
 function strip(node) {
@@ -24,96 +29,57 @@ function strip(node) {
   return node;
 }
 
-const cmp = (field, op, ...values) => ({ type: 'compare', field, op, values });
+/** The part of an error that every implementation must agree on. */
+const at = (e) => ({ code: e.code, start: e.start, end: e.end });
+const options = (c) => ({ allowRaw: c.allowRaw, rawFields: c.rawFields });
 
-test('解析會過 (14)', async (t) => {
-  const cases = [
-    ['HOST_NAME = "john"', cmp('host_name', '=', 'john')],
-    ['status=404', cmp('status', '=', 404)],
-    ['bytes_in = -5', cmp('bytes_in', '=', -5)],
-    ['is_blocked = true', cmp('is_blocked', '=', true)],
-    ['host_name : "john\\**"', cmp('host_name', ':', 'john\\**')],
-    ['uri_path =~ ".*\\.php.*"', cmp('uri_path', '=~', '.*\\.php.*')],
-    ['status = (401, 403, 404)', cmp('status', '=', 401, 403, 404)],
-    ['x_forwarded_for EXISTS', { type: 'exists', field: 'x_forwarded_for' }],
-    ['x = ""', cmp('x', '=', '')],
-    ['raw.Custom_Field = "abc"', cmp('raw.Custom_Field', '=', 'abc')],
-    ['process_path = "C:\\\\Windows\\\\System32\\\\cmd.exe"', cmp('process_path', '=', 'C:\\Windows\\System32\\cmd.exe')],
-    ['http_user_agent = "say \\"hi\\""', cmp('http_user_agent', '=', 'say "hi"')],
-    ['(status >= 400) AND (NOT src : "192.168.0.0/16")', {
-      type: 'and',
-      items: [cmp('status', '>=', 400), { type: 'not', item: cmp('src', ':', '192.168.0.0/16') }],
-    }],
-    ['((host_name = "john") OR (host_name = "jane")) AND (status = 401)', {
-      type: 'and',
-      items: [
-        { type: 'or', items: [cmp('host_name', '=', 'john'), cmp('host_name', '=', 'jane')] },
-        cmp('status', '=', 401),
-      ],
-    }],
-  ];
-  for (const [input, expected] of cases) {
-    await t.test(input, () => assert.deepEqual(strip(parse(input)), expected));
+test(`syntax: ${cases.syntax.valid.length} queries parse to their tree`, async (t) => {
+  assert.ok(cases.syntax.valid.length > 0);
+  for (const c of cases.syntax.valid) {
+    await t.test(c.cql, () => assert.deepEqual(strip(parse(c.cql)), c.tree));
   }
 });
 
-test('解析要報錯 (20)', async (t) => {
-  const cases = [
-    ['host_name = john', 'unquoted_string', 13],
-    ['is_blocked = TRUE', 'unquoted_string', 14],
-    ["src = '1.1.1.1'", 'single_quote', 7],
-    ['uri_path = "C:\\Windows"', 'unknown_escape', 15],
-    ['uri_path = "C:\\Windows\\"', 'unterminated_string', 12],
-    ['host_name = "john" AND status = 404', 'unparenthesized', 1],
-    ['(a = "1") OR (b = "2") AND (c = "3")', 'mixed_and_or', 24],
-    ['NOT host_name = "john"', 'not_outside_paren', 1],
-    ['(status >= 400) AND NOT (src : "192.168.0.0/16")', 'not_outside_paren', 21],
-    ['bytes_in = 100~500', 'range_not_supported', 15],
-    ['"mimikatz"', 'missing_field', 1],
-    ['status = 401,403', 'unexpected_token', 13],
-    ['host_name = /web/', 'unexpected_char', 13],
-    ['status > (400, 500)', 'multi_value_compare', 10],
-    ['status = (401)', 'values_too_few', 10],
-    ['status = (401 AND 403)', 'values_separator', 15],
-    ['()', 'empty_parens', 2],
-    ['(host_name = "john"', 'missing_rparen', 20],
-    ['host_name', 'missing_operator', 10],
-    ['host_name = "a" "b"', 'unexpected_token', 17],
-  ];
-  for (const [input, code, start] of cases) {
-    await t.test(input, () => {
-      assert.throws(() => parse(input), (e) => {
+test(`syntax: ${cases.syntax.invalid.length} queries are refused with their error`, async (t) => {
+  assert.ok(cases.syntax.invalid.length > 0);
+  for (const c of cases.syntax.invalid) {
+    await t.test(c.cql, () => {
+      assert.throws(() => parse(c.cql), (e) => {
         assert.ok(e instanceof CqlError);
-        assert.equal(e.code, code, e.message);
-        assert.equal(e.start, start);
+        assert.deepEqual(at(e), c.error);
         return true;
       });
     });
   }
 });
 
-test('驗證要報錯 (10)', async (t) => {
-  const cases = [
-    ['status =~ "40."', 'operator_not_allowed'],
-    ['host_name > "a"', 'operator_not_allowed'],
-    ['is_blocked : "t*"', 'operator_not_allowed'],
-    ['status = "404"', 'value_type'],
-    ['host_name = 404', 'value_type'],
-    ['src = "999.1.1.1"', 'invalid_ip'],
-    ['src = "10.0.0.0/8"', 'cidr_requires_colon'],
-    ['src : "10.0.0.0/33"', 'invalid_cidr'],
-    ['no_such_field = "x"', 'unknown_field'],
-    ['host_name =~ "^web\\d+$"', 'unsupported_regex'],
-  ];
-  for (const [input, code] of cases) {
-    await t.test(input, () => {
-      const r = check(input, FIELDS);
+test(`validation: ${cases.validation.valid.length} queries pass`, async (t) => {
+  assert.ok(cases.validation.valid.length > 0);
+  for (const c of cases.validation.valid) {
+    await t.test(c.cql, () => assert.deepEqual(check(c.cql, FIELDS, options(c)).errors, []));
+  }
+});
+
+test(`validation: ${cases.validation.invalid.length} queries parse but have their errors`, async (t) => {
+  assert.ok(cases.validation.invalid.length > 0);
+  for (const c of cases.validation.invalid) {
+    await t.test(c.cql, () => {
+      const r = check(c.cql, FIELDS, options(c));
       assert.ok(r.tree, 'should parse');
-      assert.equal(r.ok, false);
-      assert.equal(r.errors.length, 1, JSON.stringify(r.errors));
-      assert.equal(r.errors[0].code, code);
+      assert.ok(c.errors.length > 0);
+      assert.deepEqual(r.errors.map(at), c.errors);
     });
   }
+});
+
+test('every error code of the parser and the validator has a case', () => {
+  const src = (file) => fs.readFileSync(path.join(ROOT, 'src', file), 'utf8');
+  const codes = (text, call) => new Set([...text.matchAll(new RegExp(`\\b(?:${call})\\('([a-z_]+)'`, 'g'))].map((m) => m[1]));
+  const syntax = codes(src('lexer.ts') + src('parser.ts'), 'fail|CqlError');
+  const validation = codes(src('validator.ts'), 'report');
+  assert.ok(syntax.size > 20 && validation.size > 5, 'the error codes were not found in src/');
+  assert.deepEqual([...syntax].sort(), [...new Set(cases.syntax.invalid.map((c) => c.error.code))].sort());
+  assert.deepEqual([...validation].sort(), [...new Set(cases.validation.invalid.flatMap((c) => c.errors.map((e) => e.code)))].sort());
 });
 
 test('錯誤格式範例：unquoted_string 13–16 和建議寫法', () => {
@@ -125,6 +91,7 @@ test('錯誤格式範例：unquoted_string 13–16 和建議寫法', () => {
 
 test('樹的範例輸出', () => {
   const tree = parse('(status = (401, 403, 404)) AND (NOT src : "192.168.0.0/16")');
+  const cmp = (field, op, ...values) => ({ type: 'compare', field, op, values });
   assert.deepEqual(strip(tree), {
     type: 'and',
     items: [cmp('status', '=', 401, 403, 404), { type: 'not', item: cmp('src', ':', '192.168.0.0/16') }],
