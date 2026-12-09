@@ -1,7 +1,8 @@
 name: Demo site
 
-# Publishes the demo page and the browser bundle, and no other file of the
-# repository. Needs Settings > Pages > Source set to "GitHub Actions".
+# Publishes the demo page, the browser bundle, the language rules and their test
+# cases (scripts/build-site.js), and no other file of the repository. Needs
+# Settings > Pages > Source set to "GitHub Actions".
 
 on:
   push:

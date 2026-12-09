@@ -1,8 +1,9 @@
 'use strict';
 
 /**
- * Copy the demo site into a directory: the demo page and the browser bundle it
- * loads. GitHub Pages publishes that directory (.github/workflows/pages.yml), so
+ * Copy the demo site into a directory: the demo page, the browser bundle it
+ * loads, the language rules it links to and the test cases the rules refer to.
+ * GitHub Pages publishes that directory (.github/workflows/pages.yml), so
  * nothing else of the repository is on the site.
  *
  *   node scripts/build-site.js <directory>   a new or empty directory
@@ -12,7 +13,7 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
-const FILES = ['index.html', 'dist/cql.js'];
+const FILES = ['index.html', 'dist/cql.js', 'cql-v3.md', 'spec/cases.json'];
 
 const out = process.argv[2];
 if (!out) {

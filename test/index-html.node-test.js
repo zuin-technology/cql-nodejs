@@ -35,6 +35,17 @@ test('index.html only calls what the package has', () => {
   }
 });
 
+// Before the field names changed, the page saved its field list and query (for
+// those names) under cql.fields and cql.query, and a setting that is gone under
+// cql.alertMode. Read again, they give unknown_field on every example.
+test('index.html does not read what the page saved for its earlier field names', () => {
+  const keys = new Set([...html.matchAll(/\b(?:load|store)\('([^']+)'/g)].map((m) => m[1]));
+  assert.ok(keys.has('cql.fields.v2') && keys.has('cql.query.v2'), [...keys].join(' '));
+  for (const old of ['cql.fields', 'cql.query', 'cql.alertMode']) assert.ok(!keys.has(old), old);
+  // The settings that still mean the same are kept.
+  for (const kept of ['cql.rawFields', 'cql.autocomplete', 'cql.allowRaw']) assert.ok(keys.has(kept), kept);
+});
+
 test('the custom raw field form in index.html offers types setRawFields takes and checks names as it does', () => {
   const name = vm.runInNewContext(html.match(/var RAW_NAME = (\/.*\/);/)[1]);
   const types = literal('RAW_TYPES');
