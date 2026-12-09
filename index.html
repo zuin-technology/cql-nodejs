@@ -24,6 +24,7 @@
     font: 15px/1.55 system-ui, -apple-system, "PingFang TC", "Noto Sans TC", sans-serif; }
   main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 48px; }
   h1 { font-size: 22px; margin: 0 0 4px; }
+  .version { font-size: 13px; font-weight: 400; color: var(--muted); margin-left: 6px; }
   .sub { color: var(--muted); margin: 0 0 20px; }
   .grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; }
   @media (max-width: 800px) { .grid { grid-template-columns: minmax(0, 1fr); } }
@@ -110,7 +111,7 @@
 </head>
 <body>
 <main>
-  <h1>CQL 驗證器</h1>
+  <h1>CQL 驗證器 <span class="version" id="version"></span></h1>
   <p class="sub">邊打邊檢查：先解析語法，再用右邊的欄位清單檢查型別。規則見 cql.md。</p>
 
   <div class="grid">
@@ -828,6 +829,8 @@
     $('status').textContent = '驗證器沒有載入，請重新整理頁面再試一次。';
     return;
   }
+  // The version of the package, from the bundle the page loaded.
+  $('version').textContent = typeof CQL_VERSION === 'string' ? 'v' + CQL_VERSION : '';
 
   var exBox = $('examples');
   EXAMPLES.forEach(function (ex) {

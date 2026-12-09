@@ -148,3 +148,12 @@ test('index.html tells a visitor, not a developer, that the validator did not lo
   assert.doesNotMatch(message, /npm|dist|\.js|build/i);
   assert.match(message, /重新整理/);
 });
+
+// The version beside the title is the one of the bundle the page loaded. It is
+// not written in the page, where it would be forgotten at the next release.
+test('index.html shows the version of the package from the bundle, beside the title', () => {
+  assert.match(html, /<h1>CQL 驗證器 <span class="version" id="version"><\/span><\/h1>/);
+  assert.ok(html.includes("$('version').textContent = typeof CQL_VERSION === 'string' ? 'v' + CQL_VERSION : '';"));
+  const { version } = require('../package.json');
+  assert.doesNotMatch(html, new RegExp(`(?<![\\d.])${version.replaceAll('.', '\\.')}(?![\\d.])`));
+});

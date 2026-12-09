@@ -33,3 +33,13 @@ test('bundle runs without Node globals and matches the Node module', () => {
   }
   assert.strictEqual(typeof sandbox.CQL.stringify, 'function');
 });
+
+// The demo page shows this, so the number on the page is the one of the code it runs.
+test('bundle says which version of the package it was built from', () => {
+  const sandbox = {};
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(fs.readFileSync(OUT, 'utf8'), sandbox);
+  assert.strictEqual(sandbox.CQL_VERSION, require('../package.json').version);
+  // CQL itself stays what the package exports.
+  assert.deepStrictEqual(Object.keys(sandbox.CQL).sort(), Object.keys(cql).sort());
+});

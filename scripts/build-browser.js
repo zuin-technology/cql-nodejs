@@ -6,6 +6,9 @@
  * module is wrapped in a function and resolved by a tiny require() over the
  * bundled paths. Run tsc first (npm run build does both).
  *
+ * It also defines `window.CQL_VERSION`, the version in package.json, which the
+ * demo page shows. So a new version needs a new bundle: run npm run build.
+ *
  *   node scripts/build-browser.js          write dist/cql.js
  *   node scripts/build-browser.js --check  exit 1 if dist/cql.js is out of date
  */
@@ -15,6 +18,7 @@ const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
 const OUT = path.join(ROOT, 'dist', 'cql.js');
+const { version } = require('../package.json');
 
 /**
  * lib/cjs/index.js and every module it requires, in a stable order. Following the
@@ -66,6 +70,7 @@ function load(id) {
   return module.exports;
 }
 root.CQL = load('lib/cjs/index.js');
+root.CQL_VERSION = ${JSON.stringify(version)};
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 `;
 }
