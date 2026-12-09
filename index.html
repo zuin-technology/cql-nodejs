@@ -147,10 +147,10 @@
           <button id="copyOs" type="button">複製</button>
         </div>
         <div class="opts">
-          <label><input type="checkbox" id="alertMode"> 查詢 alert index（<code>alert.</code> 是根欄位，其他欄位在 <code>matches_values</code> 的 nested 裡）</label>
+          <label><input type="checkbox" id="nestedMode"> nested 範例（<code>doc.</code> 是根欄位，其他欄位在 <code>entries</code> 的 nested 裡）</label>
         </div>
         <pre id="osOut"></pre>
-        <p class="meta">只有查詢完全正確時才會產生。字串欄位假設是 keyword、IP 欄位是 ip，<code>raw.x</code> 對應 <code>raw_x</code>。</p>
+        <p class="meta">只有查詢完全正確時才會產生。索引的欄位型別要和 CQL 型別一致：字串是 keyword、數字是數值型別、IP 是 ip、布林是 boolean。欄位名稱照欄位清單的寫法，<code>raw.x</code> 就是 <code>raw.x</code>；要改名或放進 nested 欄位，傳 <code>fieldMap</code>（見 README）。</p>
       </section>
 
       <section id="outWrap" hidden>
@@ -205,7 +205,7 @@
     dest_port: 'number', bytes_in: 'number', http_method: 'string', uri_path: 'string',
     uri_query: 'string', http_user_agent: 'string', http_referrer: 'string',
     x_forwarded_for: 'string', process_path: 'string', x: 'string',
-    'alert.alert_subject': 'string', 'alert.severity': 'string', timestamp: 'time'
+    'doc.subject': 'string', 'doc.severity': 'string', timestamp: 'time'
   };
 
   var EXAMPLES = [
@@ -226,8 +226,13 @@
     '(NOT x_forwarded_for EXISTS)',
     '(raw.port > 1024) AND (raw.path : "/api/*")',
     'raw.Custom_Field = "abc"',
-    '(alert.alert_subject : "*brute*") AND (src = "192.168.1.65")'
+    '(doc.subject : "*brute*") AND (src = "192.168.1.65")'
   ];
+
+  /** The README's fieldMap example: doc.x is the root field x, every other field is inside the nested field entries. */
+  function nestedFields(f) {
+    return f.field.indexOf('doc.') === 0 ? { name: f.name.slice(4) } : { name: 'entries.' + f.name, nested: 'entries' };
+  }
 
   /** Types offered for a custom raw field (time and date are not supported in queries). */
   var RAW_TYPES = ['string', 'number', 'ip', 'boolean'];
@@ -422,7 +427,7 @@
     if (errors.length === 0) {
       status.className = 'status ok';
       status.textContent = '✓ 正確';
-      var query = compiler.convert(text, 'opensearch', { alert: $('alertMode').checked }).query;
+      var query = compiler.convert(text, 'opensearch', $('nestedMode').checked ? { fieldMap: nestedFields } : null).query;
       $('osOut').textContent = JSON.stringify({ query: query }, null, 2);
       $('osWrap').hidden = false;
       return;
@@ -852,9 +857,9 @@
     $('acKeys').hidden = !acOn.checked;
     acHide();
   });
-  $('alertMode').checked = load('cql.alertMode') === '1';
-  $('alertMode').addEventListener('change', function () {
-    store('cql.alertMode', $('alertMode').checked ? '1' : '0');
+  $('nestedMode').checked = load('cql.nestedMode') === '1';
+  $('nestedMode').addEventListener('change', function () {
+    store('cql.nestedMode', $('nestedMode').checked ? '1' : '0');
     run();
   });
   $('copyOs').addEventListener('click', function () {

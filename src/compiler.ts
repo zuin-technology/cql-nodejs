@@ -8,6 +8,7 @@ import { applySuggestion, finishValue, suggest, typeChar } from './autocomplete.
 import type { SuggestOption, Suggestion, TextEdit } from './autocomplete.js';
 import type { OpenSearchOptions, Query } from './opensearch.js';
 import { paramPrefix, toClickHouse } from './clickhouse.js';
+import { checkOptions, fieldMapOption, show } from './field-map.js';
 import type { ClickHouseOptions, ClickHouseQuery } from './clickhouse.js';
 import type { CqlErrorJSON, FieldType, Fields, Node } from './types.js';
 
@@ -121,8 +122,13 @@ export class CqlCompiler {
 
   /**
    * CQL → OpenSearch query DSL, or a ClickHouse WHERE condition with parameters.
-   * Options: `alert` (OpenSearch) queries the alert index; `paramPrefix`
-   * (ClickHouse) names the parameters. See README.
+   * Options: `fieldMap` says where each field is stored (both targets);
+   * `paramPrefix` (ClickHouse) names the parameters. See README.
+   * @throws TypeError for an unknown target or option, a bad fieldMap or
+   *   paramPrefix (also when the CQL is invalid), a fieldMap that returns no
+   *   usable field, or a ClickHouse column type that a listed field's type
+   *   does not fit. A `raw.` field whose type its column does not fit is a
+   *   `raw_column_type` error in the result instead.
    */
   convert(cql: string, target: 'opensearch', options?: ConvertOptions<OpenSearchOptions> | null): ConvertResult<Query>;
   convert(cql: string, target: 'clickhouse', options?: ConvertOptions<ClickHouseOptions> | null): ConvertResult<ClickHouseQuery>;
@@ -140,7 +146,7 @@ export class CqlCompiler {
       throw new TypeError(`Unknown target "${String(target)}"; use opensearch or clickhouse`);
     }
     if (options !== undefined && options !== null && typeof options !== 'object') {
-      throw new TypeError(`options must be an object, not ${JSON.stringify(options)}`);
+      throw new TypeError(`options must be an object, not ${show(options)}`);
     }
     if ((options as { allowRaw?: unknown } | null | undefined)?.allowRaw !== undefined) {
       throw new TypeError('allowRaw is set when creating the CqlCompiler, not per convert call');
@@ -148,16 +154,27 @@ export class CqlCompiler {
     if ((options as { rawFields?: unknown } | null | undefined)?.rawFields !== undefined) {
       throw new TypeError('rawFields is set with setRawFields, not per convert call');
     }
-    const opts = { ...options, allowRaw: this.allowRaw, rawFields: this.raw };
-    if (target === 'clickhouse') {
-      if ((opts as OpenSearchOptions).alert) throw new TypeError('alert mode is not supported for ClickHouse yet');
-      paramPrefix(opts as ClickHouseOptions); // a bad prefix is a TypeError whether or not the CQL is valid
-    }
+    // Bad options are a TypeError whether or not the CQL is valid.
+    checkOptions(options, target === 'opensearch' ? ['fieldMap'] : ['fieldMap', 'paramPrefix'], `convert to ${target}`);
+    // Read the options as the converters do (an inherited fieldMap counts too), not by copying own properties.
+    const fieldMap = fieldMapOption(options);
+    const opts = target === 'opensearch'
+      ? { fieldMap, allowRaw: this.allowRaw, rawFields: this.raw }
+      : { fieldMap, paramPrefix: (options as ClickHouseOptions | null | undefined)?.paramPrefix, allowRaw: this.allowRaw, rawFields: this.raw };
+    if (target === 'clickhouse') paramPrefix(opts as ClickHouseOptions);
     const r = this.parse(cql);
     if (!r.ok) return { ok: false, query: null, errors: r.errors };
-    const query = target === 'opensearch'
-      ? toOpenSearch(r.ast, this.source, opts as OpenSearchOptions)
-      : toClickHouse(r.ast, this.source, opts as ClickHouseOptions);
+    let query: Query | ClickHouseQuery;
+    try {
+      query = target === 'opensearch'
+        ? toOpenSearch(r.ast, this.source, opts as OpenSearchOptions)
+        : toClickHouse(r.ast, this.source, opts as ClickHouseOptions);
+    } catch (e) {
+      // A raw. field's type (which may come from the query) that its column cannot hold. Other errors,
+      // e.g. from the caller's fieldMap, pass through.
+      if (e instanceof CqlError && e.code === 'raw_column_type') return { ok: false, query: null, errors: [e.toJSON()] };
+      throw e;
+    }
     return { ok: true, query, errors: [] };
   }
 

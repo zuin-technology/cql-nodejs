@@ -163,12 +163,12 @@ compiler.setRawFields({ 'raw.port': 'number' })  // raw.original_src is untyped 
 compiler.parse('raw.original_src : "abc*"').ok   // true
 ```
 
-In ClickHouse, `raw_*` columns are still `String`: a typed `ip` raw field is read through `toIPv6OrNull`, a `number` one through `toFloat64OrNull`, and a `boolean` one is compared as the text `true` or `false`. OpenSearch queries do not change.
+For ClickHouse, raw fields are `String` columns by default, typed or not: a typed `ip` raw field is read through `toIPv6OrNull`, a `number` one through `toFloat64OrNull`, and a `boolean` one is compared as the text `true` or `false`. If the column has the type itself, return its `columnType` from [`fieldMap`](#where-fields-are-stored-fieldmap). OpenSearch clauses do not change with the type.
 
 #### Methods
 
 - `parse(cql)`: Returns `{ ok, ast, errors }`.
-- `convert(cql, 'opensearch' | 'clickhouse', options)`: Returns `{ ok, query, errors }`. Options: `alert` (OpenSearch), `paramPrefix` (ClickHouse, default `p`).
+- `convert(cql, 'opensearch' | 'clickhouse', options)`: Returns `{ ok, query, errors }`. Options: [`fieldMap`](#where-fields-are-stored-fieldmap), `paramPrefix` (ClickHouse, default `p`). An unknown option throws a `TypeError`.
 - `format(cql, { indent })`: Returns the query on multiple lines (default indent: tab), or `null` on a syntax error.
 - `suggest(cql, caret)`: Returns `{ step, replaceStart, keyword, options, hints }` for the caret.
 - `applySuggestion(cql, caret, option)`: Returns `{ text, caret }` with the option inserted.
@@ -183,10 +183,49 @@ Carets are 0-based UTF-16 offsets (`selectionStart`).
 - `parse(cql)`: Returns the tree; throws `CqlError` on a syntax error.
 - `validate(tree, fields, { source, allowRaw, rawFields })`: Returns field and value errors.
 - `stringify(tree)`, `format(tree, { indent })`: Return CQL text.
-- `toOpenSearch(tree, fields, options)`, `toClickHouse(tree, fields, options)`: Return the query. Both take `allowRaw` and `rawFields`.
+- `toOpenSearch(tree, fields, options)`, `toClickHouse(tree, fields, options)`: Return the query. Both take `fieldMap`, `allowRaw` and `rawFields`; `toClickHouse` also takes `paramPrefix`. An unknown option throws a `TypeError`.
 - `highlight(cql)`: Returns `{ kind, text }` tokens for coloring.
 - `suggest`, `applySuggestion`, `finishValue`, `typeChar`: As the methods, with `fields` after `caret` and `{ allowRaw, rawFields }` last.
 - `quote(text)`, `checkRegex(regex)`, `isIP(text)`, `isCidr(text)`.
+
+### Where fields are stored (`fieldMap`)
+
+By default each field is queried by its own name, as the field list spells it (`raw.x` stays `raw.x`), and must be stored as:
+
+| CQL type | OpenSearch mapping | ClickHouse column |
+|---|---|---|
+| `string` | `keyword` | `String` |
+| `number` | numeric | numeric (`Int*`, `UInt*`, `Float*`) |
+| `ip` | `ip` | `IPv6` |
+| `boolean` | `boolean` | `Bool` |
+| `raw.*`, typed or not | any: the clause follows the operator and value | `String` |
+
+ClickHouse columns may be `Nullable`; `EXISTS` is `IS NOT NULL`, so it only tells rows apart on a `Nullable` column. When the storage differs, pass `fieldMap`. It is called for each condition with the field, `{ field, name, raw, type }`, and returns where the field is:
+
+- `field` is the CQL name (lowercase, except after `raw.`), `name` the field list's spelling (for `raw.*`, the CQL name), `raw` whether it is a `raw.*` field, and `type` its CQL type (`null` for an untyped `raw.*` field).
+- OpenSearch: `{ name, nested? }`. With `nested`, `name` is the full path inside it (`entries.src`), and each condition on the field gets its own `nested` query with that path, so two conditions may match different entries.
+- ClickHouse: `{ column, columnType? }`. `columnType` is `String`, `numeric`, `Bool` or `IPv6`; it defaults to the table above. A `String` column may also hold a `number` field (read through `toFloat64OrNull`), an `ip` field (through `toIPv6OrNull`) or a `boolean` field (compared as the text `true` or `false`). Any other pair throws a `TypeError` for a listed field. For a `raw.*` field, whose type may be chosen in the query, it is a `raw_column_type` error instead: `convert` returns it in `errors` and `toClickHouse` throws it as a `CqlError`. It is found only when converting, so `parse`, `check` and autocomplete do not report it, and only the first one is returned. `EXISTS` works on any column.
+- A ClickHouse `column` is written as one quoted identifier, so it cannot be a table alias, a `Map` element (e.g. `raw['x']`) or a JSON subcolumn.
+
+```ts
+import { CqlCompiler } from '@zuin-technology/cql'
+import type { ClickHouseColumn, FieldRef, OpenSearchField } from '@zuin-technology/cql'
+
+const logs = new CqlCompiler({ 'doc.subject': 'string', src: 'ip', status: 'number' })
+
+// doc.x is the root field x; every other field is inside the nested field entries.
+const nestedFields = (f: FieldRef): OpenSearchField =>
+  f.field.startsWith('doc.') ? { name: f.name.slice(4) } : { name: 'entries.' + f.name, nested: 'entries' }
+logs.convert('(doc.subject = "x") AND (src = "1.1.1.1")', 'opensearch', { fieldMap: nestedFields }).query
+// { bool: { filter: [{ term: { subject: { value: 'x' } } },
+//   { nested: { path: 'entries', query: { bool: { filter: [{ term: { 'entries.src': { value: '1.1.1.1' } } }] } } } }] } }
+
+// A table that keeps status as text.
+const textStatus = (f: FieldRef): ClickHouseColumn =>
+  f.field === 'status' ? { column: f.name, columnType: 'String' } : { column: f.name }
+logs.convert('status >= 400', 'clickhouse', { fieldMap: textStatus }).query
+// { sql: '(toFloat64OrNull(`status`) >= {p0:Float64})', params: { p0: 400 } }
+```
 
 ### Errors
 

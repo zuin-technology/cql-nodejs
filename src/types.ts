@@ -44,6 +44,21 @@ export type FieldType = 'string' | 'number' | 'ip' | 'boolean' | 'time' | 'date'
 /** Field name → type. Names are case-insensitive. */
 export type Fields = Record<string, FieldType> | ReadonlyMap<string, FieldType>;
 
+/**
+ * A CQL field as the converters see it: what a `fieldMap` option is given to
+ * say where the field is stored.
+ */
+export interface FieldRef {
+  /** As parsed: lowercase, except the part after `raw.`, which keeps its case. */
+  field: string;
+  /** The field list's spelling for a listed field; the parsed name for a `raw.` field. */
+  name: string;
+  /** Whether it is a `raw.` field. */
+  raw: boolean;
+  /** Its CQL type, from the field list or rawFields; null for an untyped `raw.` field. */
+  type: 'string' | 'number' | 'ip' | 'boolean' | null;
+}
+
 export interface CqlErrorJSON {
   code: string;
   start: number;

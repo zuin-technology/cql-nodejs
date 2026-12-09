@@ -161,33 +161,36 @@ test('validate, check and the converters take rawFields as an option', () => {
   assert.throws(() => toClickHouse(tree, F, { rawFields }), (e) => e.code === 'invalid_cidr');
 });
 
-test('ClickHouse reads a typed raw_* String column as its type', () => {
+test('ClickHouse reads a typed raw field\'s String column as its type', () => {
   const c = new CqlCompiler(F);
   c.setRawFields({ 'raw.src': 'ip', 'raw.port': 'number', 'raw.ok': 'boolean', 'raw.name': 'string' });
   const ch = (q) => c.convert(q, 'clickhouse').query;
+  // String is the default for raw fields; saying so gives the same SQL.
+  const fieldMap = (f) => (f.raw ? { column: f.name, columnType: 'String' } : { column: f.name });
+  assert.deepEqual(c.convert('raw.port >= 1', 'clickhouse', { fieldMap }).query, ch('raw.port >= 1'));
   assert.deepEqual(ch('raw.src = ("1.1.1.1", "::1")'), {
-    sql: '(toIPv6OrNull(`raw_src`) IN (toIPv6({p0:String}), toIPv6({p1:String})))',
+    sql: '(toIPv6OrNull(`raw.src`) IN (toIPv6({p0:String}), toIPv6({p1:String})))',
     params: { p0: '1.1.1.1', p1: '::1' },
   });
   assert.deepEqual(ch('raw.src : "10.0.0.0/8"'), {
-    sql: '(toIPv6OrNull(`raw_src`) BETWEEN toIPv6({p0:String}) AND toIPv6({p1:String}))',
+    sql: '(toIPv6OrNull(`raw.src`) BETWEEN toIPv6({p0:String}) AND toIPv6({p1:String}))',
     params: { p0: '10.0.0.0', p1: '10.255.255.255' },
   });
-  assert.equal(ch('raw.src : "1.1.1.1"').sql, '(toIPv6OrNull(`raw_src`) = toIPv6({p0:String}))');
-  assert.equal(ch('raw.src < "10.0.0.5"').sql, '(toIPv6OrNull(`raw_src`) < toIPv6({p0:String}))');
+  assert.equal(ch('raw.src : "1.1.1.1"').sql, '(toIPv6OrNull(`raw.src`) = toIPv6({p0:String}))');
+  assert.equal(ch('raw.src < "10.0.0.5"').sql, '(toIPv6OrNull(`raw.src`) < toIPv6({p0:String}))');
   assert.deepEqual(ch('raw.port = (80, 1.5)'), {
-    sql: '(toFloat64OrNull(`raw_port`) IN ({p0:Float64}, {p1:Float64}))',
+    sql: '(toFloat64OrNull(`raw.port`) IN ({p0:Float64}, {p1:Float64}))',
     params: { p0: 80, p1: 1.5 },
   });
-  assert.deepEqual(ch('raw.port >= -1'), { sql: '(toFloat64OrNull(`raw_port`) >= {p0:Float64})', params: { p0: -1 } });
-  assert.deepEqual(ch('raw.ok = (true, false)'), { sql: '(`raw_ok` IN ({p0:String}, {p1:String}))', params: { p0: 'true', p1: 'false' } });
+  assert.deepEqual(ch('raw.port >= -1'), { sql: '(toFloat64OrNull(`raw.port`) >= {p0:Float64})', params: { p0: -1 } });
+  assert.deepEqual(ch('raw.ok = (true, false)'), { sql: '(`raw.ok` IN ({p0:String}, {p1:String}))', params: { p0: 'true', p1: 'false' } });
   // A string raw field is text: an IP or CIDR value is not an address range.
-  assert.deepEqual(ch('raw.name : "10.0.0.0/8"'), { sql: '(`raw_name` = {p0:String})', params: { p0: '10.0.0.0/8' } });
-  assert.deepEqual(ch('raw.name : "a*"'), { sql: '(`raw_name` LIKE {p0:String})', params: { p0: 'a%' } });
-  assert.deepEqual(ch('raw.name =~ "a.*"').sql, '(match(`raw_name`, {p0:String}))');
+  assert.deepEqual(ch('raw.name : "10.0.0.0/8"'), { sql: '(`raw.name` = {p0:String})', params: { p0: '10.0.0.0/8' } });
+  assert.deepEqual(ch('raw.name : "a*"'), { sql: '(`raw.name` LIKE {p0:String})', params: { p0: 'a%' } });
+  assert.deepEqual(ch('raw.name =~ "a.*"').sql, '(match(`raw.name`, {p0:String}))');
   // EXISTS and NOT keep the column itself.
-  assert.equal(ch('(NOT raw.src EXISTS)').sql, '(NOT ifNull((`raw_src` IS NOT NULL), 0))');
-  assert.equal(ch('(NOT raw.src = "1.1.1.1")').sql, '(NOT ifNull((toIPv6OrNull(`raw_src`) = toIPv6({p0:String})), 0))');
+  assert.equal(ch('(NOT raw.src EXISTS)').sql, '(NOT ifNull((`raw.src` IS NOT NULL), 0))');
+  assert.equal(ch('(NOT raw.src = "1.1.1.1")').sql, '(NOT ifNull((toIPv6OrNull(`raw.src`) = toIPv6({p0:String})), 0))');
 });
 
 test('OpenSearch clauses do not change with the type', () => {
@@ -197,8 +200,9 @@ test('OpenSearch clauses do not change with the type', () => {
   for (const q of ['raw.src : "10.0.0.0/8"', 'raw.src = "1.1.1.1"', 'raw.port >= 80', 'raw.port = (1, 2)', 'raw.src EXISTS']) {
     assert.deepEqual(typed.convert(q, 'opensearch').query, untyped.convert(q, 'opensearch').query, q);
   }
-  assert.deepEqual(typed.convert('raw.src : "10.0.0.0/8"', 'opensearch', { alert: true }).query,
-    untyped.convert('raw.src : "10.0.0.0/8"', 'opensearch', { alert: true }).query);
+  const fieldMap = (f) => ({ name: 'entries.' + f.name, nested: 'entries' });
+  assert.deepEqual(typed.convert('raw.src : "10.0.0.0/8"', 'opensearch', { fieldMap }).query,
+    untyped.convert('raw.src : "10.0.0.0/8"', 'opensearch', { fieldMap }).query);
 });
 
 test('autocomplete offers typed raw fields with their type, operators and hints', () => {
@@ -252,10 +256,10 @@ test('an array or a function is not a rawFields list', () => {
 test('the converters take rawFields as a plain object, prefix in any case', () => {
   const rawFields = { 'RAW.port': 'number', 'raw.src': 'ip' };
   assert.deepEqual(toClickHouse(parse('(raw.port > 1) AND (raw.src = "::1")'), F, { rawFields, paramPrefix: 'q' }), {
-    sql: '((toFloat64OrNull(`raw_port`) > {q0:Float64}) AND (toIPv6OrNull(`raw_src`) = toIPv6({q1:String})))',
+    sql: '((toFloat64OrNull(`raw.port`) > {q0:Float64}) AND (toIPv6OrNull(`raw.src`) = toIPv6({q1:String})))',
     params: { q0: 1, q1: '::1' },
   });
-  assert.deepEqual(toOpenSearch(parse('raw.port > 1'), F, { rawFields }), { range: { raw_port: { gt: 1 } } });
+  assert.deepEqual(toOpenSearch(parse('raw.port > 1'), F, { rawFields }), { range: { 'raw.port': { gt: 1 } } });
 });
 
 test('autocomplete: raw names that differ only in case are two fields; the exact one comes first', () => {
@@ -292,6 +296,19 @@ test('autocomplete with allowRaw false: no unsupported_field hint while a typed 
   assert.deepEqual(s.options.map((o) => o.value), ['raw.tx']);
   assert.deepEqual(s.hints, []);
   assert.deepEqual(suggest('raw.t', 5, {}, { allowRaw: true, rawFields }).hints, []);
+});
+
+test('the README fieldMap examples', () => {
+  const logs = new CqlCompiler({ 'doc.subject': 'string', src: 'ip', status: 'number' });
+  const nestedFields = (f) =>
+    f.field.startsWith('doc.') ? { name: f.name.slice(4) } : { name: 'entries.' + f.name, nested: 'entries' };
+  assert.deepEqual(logs.convert('(doc.subject = "x") AND (src = "1.1.1.1")', 'opensearch', { fieldMap: nestedFields }).query, {
+    bool: { filter: [{ term: { subject: { value: 'x' } } },
+      { nested: { path: 'entries', query: { bool: { filter: [{ term: { 'entries.src': { value: '1.1.1.1' } } }] } } } }] },
+  });
+  const textStatus = (f) => (f.field === 'status' ? { column: f.name, columnType: 'String' } : { column: f.name });
+  assert.deepEqual(logs.convert('status >= 400', 'clickhouse', { fieldMap: textStatus }).query,
+    { sql: '(toFloat64OrNull(`status`) >= {p0:Float64})', params: { p0: 400 } });
 });
 
 test('the README setRawFields example', () => {

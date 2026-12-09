@@ -201,13 +201,12 @@ CQL v3 的語法規格，依之後的決定和目前的解析器實作整理。�
       * 同一個名稱再加一次會改成新的型別；名稱大小寫不同是不同欄位，例如 `raw.Port` 和 `raw.port`
       * 查詢框旁邊會列出已指定的欄位，可以移除；移除後該欄位回到沒有型別，照上表檢查
     * 程式端用 `compiler.setRawFields({"raw.original_src": "ip"})` 指定；每次呼叫都整份取代前一次的設定，不會累加，所以加入或移除時都要傳完整的清單
-* 欄位名稱只能有英文字母、數字、`_`，用 `.` 分段，每一段的開頭可以是英文字母、`_` 或 `@`（不能是數字），例如 `@timestamp`、`alert.alert_subject`
+* 欄位名稱只能有英文字母、數字、`_`，用 `.` 分段，每一段的開頭可以是英文字母、`_` 或 `@`（不能是數字），例如 `@timestamp`、`doc.subject`
 * `and`、`or`、`not`、`exists`、`true`、`false` 是保留字（不分大小寫，例如 `Exists` 也是），不能當欄位名稱
-* 查詢 alert 時，field 有兩種寫法：
-  * 查詢 alert 本身的欄位，field 要加上 `alert.` 前綴，例如搜尋主旨為 brute force 的 alert `alert.alert_subject = "brute force"`，前綴不分大小寫，`ALERT.alert_subject` 也算有前綴
-  * 沒有 `alert.` 前綴的 field，一律自動轉成查詢 `matches_values` 裡的欄位，例如 `src = "192.168.1.65"` 搜尋的是 `matches_values` 裡 `src` 為 192.168.1.65 的 alert，欄位型別和可以使用的 operator 跟原本的欄位相同
-  * 兩種可以搭配使用，例如 `(alert.alert_subject = "brute force") AND (src = "192.168.1.65")`
-  * 一筆 alert 的 `matches_values` 可能有好幾筆匹配資料，多個沒有 `alert.` 前綴的條件**不需要落在同一筆**上。例如一筆 alert 有兩筆匹配資料 ①`{src: 1.1.1.1, user: admin}` ②`{src: 2.2.2.2, user: root}`，查詢 `(src = "1.1.1.1") AND (user = "root")` 會找到這筆 alert：①符合 src、②符合 user
+* 欄位存在哪裡由呼叫端決定（README 的 `fieldMap`），查詢的寫法不變。有些欄位可能在 nested 欄位裡，一筆資料有好幾筆項目，例如 README 範例：`doc.` 開頭的是根欄位，其他欄位在 `entries` 裡：
+  * nested 裡的欄位，型別和可以使用的 operator 跟原本的欄位相同
+  * 可以和根欄位搭配使用，例如 `(doc.subject = "brute force") AND (src = "192.168.1.65")`
+  * 多個 nested 欄位的條件**不需要落在同一筆項目**上，每個條件各自比對。例如一筆資料的 `entries` 有兩筆項目 ①`{src: 1.1.1.1, user: admin}` ②`{src: 2.2.2.2, user: root}`，查詢 `(src = "1.1.1.1") AND (user = "root")` 會找到這筆資料：①符合 src、②符合 user
 
 ## 跟 v3 原本的寫法對照
 
@@ -244,7 +243,7 @@ CQL v3 的語法規格，依之後的決定和目前的解析器實作整理。�
 | 5 | IP 起訖範圍 | 目前 `>`、`>=`、`<`、`<=` 可以用在 IP 欄位 | 待討論 |
 | 6 | 雙引號裡的反斜線 | 只認得 `\\`、`\"`、`\*`，其他報錯；`=~` 用 Regex 自己的跳脫 | 已定 |
 | 7 | 全文搜尋 | 不支援 | 已定 |
-| 8 | 兩個沒有 `alert.` 前綴的條件，要不要落在同一筆匹配資料上 | 不需要，條件分散在不同筆也算符合 | 已定 |
+| 8 | 兩個 nested 欄位的條件，要不要落在同一筆項目上 | 不需要，條件分散在不同筆也算符合 | 已定 |
 | 9 | `raw.` 欄位的名稱和型別 | 名稱區分大小寫；不受型別限制，所有 operator 都能用，值要符合 operator 的規範；指定型別的 `raw.` 欄位照該型別檢查，可在查詢框的自動完成「＋ 自訂 raw 欄位」指定 | 已定 |
 | 10 | 空字串 `x = ""` | 合法，比對空值 | 已定 |
 | 11 | 數字、布林的值加引號（例如 `status = "404"`） | 不允許，報錯 | 已定 |

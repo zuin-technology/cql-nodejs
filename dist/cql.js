@@ -822,17 +822,34 @@ exports.cidrRange = cidrRange;
 const validator_js_1 = require("./validator.js");
 const errors_js_1 = require("./errors.js");
 const ip_js_1 = require("./ip.js");
+const field_map_js_1 = require("./field-map.js");
+const OPTIONS = ['fieldMap', 'paramPrefix', 'allowRaw', 'rawFields'];
+const COLUMN_TYPES = ['String', 'numeric', 'Bool', 'IPv6'];
+const DEFAULT_COLUMN_TYPE = {
+    string: 'String', number: 'numeric', boolean: 'Bool', ip: 'IPv6',
+};
+const KINDS = new Map([
+    ['string String', 'string'],
+    ['number numeric', 'number'],
+    ['boolean Bool', 'boolean'],
+    ['ip IPv6', 'ip'],
+    ['number String', 'numberText'],
+    ['ip String', 'ipText'],
+    ['boolean String', 'booleanText'],
+    ['null String', 'raw'],
+]);
 /**
  * Convert a parsed CQL tree into a ClickHouse WHERE condition.
  *
- * Assumed table layout (no real schema yet; see README):
- *   - each CQL field is a column with the same name, cased as in the field list;
- *     `raw.x` is the column `raw_x`
- *   - string fields are `String`, number fields numeric, boolean fields `Bool`
- *   - ip fields are `IPv6` (IPv4 addresses stored as ::ffff:a.b.c.d)
- *   - `raw_*` columns are `String`, also for a raw field with a type in
- *     rawFields: an ip one is read through toIPv6OrNull, a number one through
- *     toFloat64OrNull, a boolean one is compared as the text true or false
+ * Where each field is comes from `fieldMap`; by default each CQL field is a
+ * column with the same name (cased as in the field list) of this type (see
+ * ClickHouseColumn.columnType):
+ *   - string → `String`, number → numeric, boolean → `Bool`
+ *   - ip → `IPv6` (IPv4 addresses stored as ::ffff:a.b.c.d)
+ *   - a `raw.` field, typed or not → `String`: a type from rawFields only
+ *     changes how the text is read, so the column need not change with it
+ *   - a `String` column holding a number, ip or boolean field is read through
+ *     toFloat64OrNull or toIPv6OrNull, or compared as the text true or false
  *   - columns may be Nullable; `EXISTS` is IS NOT NULL
  *
  *   =   equality; several values → IN
@@ -840,13 +857,17 @@ const ip_js_1 = require("./ip.js");
  *       ip → BETWEEN the first and last address of the CIDR
  *   =~  match() anchored to the whole value (CQL regexes match whole values)
  *   > >= < <=  comparison (ip values through toIPv6)
- *   NOT  NOT ifNull(..., 0): a NULL (missing value, or a raw value that is not
- *        a number or IP) counts as "no match", so NOT keeps the row, as
- *        OpenSearch must_not does
+ *   NOT  NOT ifNull(..., 0): a NULL (missing value, or text in a String column
+ *        that is not a number or IP) counts as "no match", so NOT keeps the
+ *        row, as OpenSearch must_not does
  *
- * The tree is validated first; an invalid tree throws the first CqlError.
+ * The tree is validated first; an invalid tree throws the first CqlError, and
+ * so does a `raw.` field whose type its column cannot hold (`raw_column_type`).
+ * A bad option, or a fieldMap that returns no usable column, is a TypeError.
  */
 function toClickHouse(tree, fields, options) {
+    (0, field_map_js_1.checkOptions)(options, OPTIONS, 'toClickHouse');
+    const fieldMap = (0, field_map_js_1.fieldMapOption)(options);
     const prefix = paramPrefix(options);
     const errors = (0, validator_js_1.validate)(tree, fields, { allowRaw: options === null || options === void 0 ? void 0 : options.allowRaw, rawFields: options === null || options === void 0 ? void 0 : options.rawFields });
     if (errors.length) {
@@ -867,11 +888,48 @@ function toClickHouse(tree, fields, options) {
     const str = (v) => param(v, 'String');
     const num = (v) => param(v, Number.isInteger(v) ? 'Int64' : 'Float64');
     const ip = (v) => `toIPv6(${str(v)})`;
-    /** The column for a CQL field, named as the field list spells it. */
-    function column(field) {
-        var _a;
-        const name = field.startsWith('raw.') ? 'raw_' + field.slice(4) : (_a = names.get(field)) !== null && _a !== void 0 ? _a : field;
-        return '`' + name.replace(/[`\\]/g, (c) => '\\' + c) + '`';
+    /**
+     * The quoted column for a CQL field and how to compare its values, from
+     * fieldMap. `kind` is null only for EXISTS, which works on any column.
+     */
+    function target(node) {
+        var _a, _b;
+        const field = node.field;
+        const ref = (0, field_map_js_1.fieldRef)(field, names, schema, rawSchema);
+        let name = ref.name;
+        let columnType = null;
+        if (fieldMap) {
+            const t = fieldMap({ ...ref }); // a copy: what fieldMap does to it cannot change the SQL
+            if (typeof t !== 'object' || t === null || typeof t.column !== 'string' || t.column === '') {
+                throw new TypeError(`fieldMap must return { column, columnType? } with a non-empty column; got ${(0, field_map_js_1.show)(t)} for ${field}`);
+            }
+            const nested = t.nested;
+            if (nested !== undefined && nested !== null) {
+                throw new TypeError(`ClickHouse has no nested queries; fieldMap returned nested ${(0, field_map_js_1.show)(nested)} for ${field}`);
+            }
+            columnType = (_a = t.columnType) !== null && _a !== void 0 ? _a : null;
+            if (columnType !== null && (typeof columnType !== 'string' || !COLUMN_TYPES.includes(columnType))) {
+                throw new TypeError(`fieldMap's columnType must be String, numeric, Bool or IPv6; got ${(0, field_map_js_1.show)(columnType)} for ${field}`);
+            }
+            name = t.column;
+        }
+        // raw. fields are String by default even with a type: the type may be set at query time, the column is not.
+        const type = columnType !== null && columnType !== void 0 ? columnType : (ref.raw || !ref.type ? 'String' : DEFAULT_COLUMN_TYPE[ref.type]);
+        const col = '`' + name.replace(/[`\\]/g, (c) => '\\' + c) + '`';
+        const kind = KINDS.get(`${ref.type} ${type}`);
+        if (!kind && node.type === 'compare') {
+            if (ref.raw) {
+                // The type of a raw. field may come from the query's author: an error in the query, not in the code.
+                const loc = (_b = node.fieldLoc) !== null && _b !== void 0 ? _b : node;
+                const message = ref.type
+                    ? `${field} 的欄位是 ${type} 型別，不能當成${validator_js_1.TYPE_LABEL[ref.type]}查詢`
+                    : `${field} 的欄位是 ${type} 型別，要先指定 ${field} 的型別才能查詢`;
+                throw new errors_js_1.CqlError('raw_column_type', loc.start, loc.end, message);
+            }
+            const what = ref.type ? `${article(ref.type)} field` : 'an untyped raw field';
+            throw new TypeError(`Cannot read ${what} from ${article(String(type))} column (${field}); see ClickHouseColumn.columnType`);
+        }
+        return { col, kind: kind !== null && kind !== void 0 ? kind : null };
     }
     /** `col = a` or `col IN (a, b)`. */
     function equalsAny(col, placeholders) {
@@ -879,24 +937,25 @@ function toClickHouse(tree, fields, options) {
     }
     const anyOf = (parts) => (parts.length === 1 ? parts[0] : parts.map((p) => `(${p})`).join(' OR '));
     function convertCompare(node) {
-        var _a;
-        let col = column(node.field);
-        const raw = node.field.startsWith('raw.');
-        // A raw field is untyped ('raw') unless rawFields gives it a type.
-        const type = raw ? (_a = rawSchema.get(node.field)) !== null && _a !== void 0 ? _a : 'raw' : schema.get(node.field);
+        const t = target(node);
+        let col = t.col;
         const op = node.op;
-        if (raw && type !== 'raw') {
-            // raw_* columns are String: read a typed one as its type (NULL when the text is not one).
-            if (type === 'ip')
-                col = `toIPv6OrNull(${col})`;
-            else if (type === 'number') {
-                const target = `toFloat64OrNull(${col})`;
+        let type;
+        // A String column holding a typed field: read it as its type (NULL when the text is not one).
+        switch (t.kind) {
+            case 'numberText': {
+                const number = `toFloat64OrNull(${col})`;
                 const nums = node.values.map((v) => param(v, 'Float64'));
-                return op === '=' ? equalsAny(target, nums) : `${target} ${op} ${nums[0]}`;
+                return op === '=' ? equalsAny(number, nums) : `${number} ${op} ${nums[0]}`;
             }
-            else if (type === 'boolean') {
+            case 'booleanText':
                 return equalsAny(col, node.values.map((v) => str(String(v))));
-            }
+            case 'ipText':
+                col = `toIPv6OrNull(${col})`;
+                type = 'ip';
+                break;
+            default:
+                type = t.kind; // never null for a compare
         }
         if (op === '=~') {
             // match() finds the regex anywhere; CQL regexes must match the whole value.
@@ -910,7 +969,7 @@ function toClickHouse(tree, fields, options) {
                     return cidrCondition(col, p.literal);
                 if (p.like !== null)
                     return `${col} LIKE ${str(p.like)}`;
-                // Untyped raw. fields: an IP or CIDR value is a range on the address, otherwise text.
+                // Untyped raw fields: an IP or CIDR value is a range on the address, otherwise text.
                 if (type === 'raw' && ((0, ip_js_1.isIP)(p.literal) || (0, ip_js_1.isCidr)(p.literal))) {
                     return cidrCondition(`toIPv6OrNull(${col})`, p.literal);
                 }
@@ -921,7 +980,7 @@ function toClickHouse(tree, fields, options) {
             if (type === 'ip')
                 return equalsAny(col, node.values.map((v) => ip(v)));
             if (type === 'raw') {
-                // raw_* columns are String: compare numbers as numbers, everything else as text.
+                // An untyped raw field's column is String: compare numbers as numbers, everything else as text.
                 const nums = node.values.filter((v) => typeof v === 'number');
                 const texts = node.values.filter((v) => typeof v !== 'number').map((v) => str(String(v)));
                 const parts = [];
@@ -973,19 +1032,21 @@ function toClickHouse(tree, fields, options) {
             case 'compare':
                 return convertCompare(node);
             case 'exists':
-                return `${column(node.field)} IS NOT NULL`;
+                return `${target(node).col} IS NOT NULL`;
             default:
                 throw new Error(`unknown node type ${node.type}`);
         }
     }
     return { sql: `(${convert(tree)})`, params };
 }
+/** "a String", "an ip": a word with its indefinite article, for error messages. */
+const article = (word) => (/^[aeiou]/i.test(word) ? 'an ' : 'a ') + word;
 /** The parameter-name prefix from the options; TypeError if it is not a valid name start. */
 function paramPrefix(options) {
     var _a;
     const prefix = (_a = options === null || options === void 0 ? void 0 : options.paramPrefix) !== null && _a !== void 0 ? _a : 'p';
     if (typeof prefix !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(prefix)) {
-        throw new TypeError(`paramPrefix must be letters, digits or _ and not start with a digit; got ${JSON.stringify(prefix)}`);
+        throw new TypeError(`paramPrefix must be letters, digits or _ and not start with a digit; got ${(0, field_map_js_1.show)(prefix)}`);
     }
     return prefix;
 }
@@ -1090,6 +1151,7 @@ const validator_js_1 = require("./validator.js");
 const opensearch_js_1 = require("./opensearch.js");
 const autocomplete_js_1 = require("./autocomplete.js");
 const clickhouse_js_1 = require("./clickhouse.js");
+const field_map_js_1 = require("./field-map.js");
 /**
  * Parses CQL and converts it to OpenSearch or ClickHouse, for one field mapping.
  *
@@ -1164,7 +1226,7 @@ class CqlCompiler {
             throw new TypeError(`Unknown target "${String(target)}"; use opensearch or clickhouse`);
         }
         if (options !== undefined && options !== null && typeof options !== 'object') {
-            throw new TypeError(`options must be an object, not ${JSON.stringify(options)}`);
+            throw new TypeError(`options must be an object, not ${(0, field_map_js_1.show)(options)}`);
         }
         if ((options === null || options === void 0 ? void 0 : options.allowRaw) !== undefined) {
             throw new TypeError('allowRaw is set when creating the CqlCompiler, not per convert call');
@@ -1172,18 +1234,31 @@ class CqlCompiler {
         if ((options === null || options === void 0 ? void 0 : options.rawFields) !== undefined) {
             throw new TypeError('rawFields is set with setRawFields, not per convert call');
         }
-        const opts = { ...options, allowRaw: this.allowRaw, rawFields: this.raw };
-        if (target === 'clickhouse') {
-            if (opts.alert)
-                throw new TypeError('alert mode is not supported for ClickHouse yet');
-            (0, clickhouse_js_1.paramPrefix)(opts); // a bad prefix is a TypeError whether or not the CQL is valid
-        }
+        // Bad options are a TypeError whether or not the CQL is valid.
+        (0, field_map_js_1.checkOptions)(options, target === 'opensearch' ? ['fieldMap'] : ['fieldMap', 'paramPrefix'], `convert to ${target}`);
+        // Read the options as the converters do (an inherited fieldMap counts too), not by copying own properties.
+        const fieldMap = (0, field_map_js_1.fieldMapOption)(options);
+        const opts = target === 'opensearch'
+            ? { fieldMap, allowRaw: this.allowRaw, rawFields: this.raw }
+            : { fieldMap, paramPrefix: options === null || options === void 0 ? void 0 : options.paramPrefix, allowRaw: this.allowRaw, rawFields: this.raw };
+        if (target === 'clickhouse')
+            (0, clickhouse_js_1.paramPrefix)(opts);
         const r = this.parse(cql);
         if (!r.ok)
             return { ok: false, query: null, errors: r.errors };
-        const query = target === 'opensearch'
-            ? (0, opensearch_js_1.toOpenSearch)(r.ast, this.source, opts)
-            : (0, clickhouse_js_1.toClickHouse)(r.ast, this.source, opts);
+        let query;
+        try {
+            query = target === 'opensearch'
+                ? (0, opensearch_js_1.toOpenSearch)(r.ast, this.source, opts)
+                : (0, clickhouse_js_1.toClickHouse)(r.ast, this.source, opts);
+        }
+        catch (e) {
+            // A raw. field's type (which may come from the query) that its column cannot hold. Other errors,
+            // e.g. from the caller's fieldMap, pass through.
+            if (e instanceof errors_js_1.CqlError && e.code === 'raw_column_type')
+                return { ok: false, query: null, errors: [e.toJSON()] };
+            throw e;
+        }
         return { ok: true, query, errors: [] };
     }
     /**
@@ -1256,6 +1331,67 @@ class CqlError extends Error {
     }
 }
 exports.CqlError = CqlError;
+
+},
+"lib/cjs/field-map.js": function (module, exports, require) {
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.fieldRef = fieldRef;
+exports.checkOptions = checkOptions;
+exports.fieldMapOption = fieldMapOption;
+exports.show = show;
+/**
+ * The FieldRef for a field name as the parser wrote it. `names` maps the
+ * lowercase name to the field list's spelling (see fieldNames); the schemas
+ * give the types (see normalizeSchema and normalizeRawFields).
+ */
+function fieldRef(field, names, schema, rawSchema) {
+    var _a;
+    // The parser writes the raw. prefix in lowercase.
+    const raw = field.startsWith('raw.');
+    // Validation runs before any conversion and refuses time and date fields.
+    const type = (raw ? rawSchema.get(field) : schema.get(field));
+    return { field, name: raw ? field : (_a = names.get(field)) !== null && _a !== void 0 ? _a : field, raw, type: type !== null && type !== void 0 ? type : null };
+}
+/**
+ * Refuse options a function does not take, so a misspelt or removed option
+ * fails loudly instead of being ignored. Only the object's own properties are
+ * checked; an option set to undefined counts as left out.
+ */
+function checkOptions(options, allowed, where) {
+    if (options === undefined || options === null)
+        return;
+    if (typeof options !== 'object')
+        throw new TypeError(`options must be an object, not ${show(options)}`);
+    for (const key of Object.keys(options)) {
+        if (!allowed.includes(key) && options[key] !== undefined) {
+            throw new TypeError(`Unknown option "${key}" for ${where}; the options are ${allowed.join(', ')}`);
+        }
+    }
+}
+/** The fieldMap option: a function, or null for the default. Anything else is a TypeError. */
+function fieldMapOption(options) {
+    const fieldMap = options === null || options === void 0 ? void 0 : options.fieldMap;
+    if (fieldMap === undefined || fieldMap === null)
+        return null;
+    if (typeof fieldMap !== 'function')
+        throw new TypeError(`fieldMap must be a function, not ${show(fieldMap)}`);
+    return fieldMap;
+}
+/** A value for an error message. */
+function show(value) {
+    var _a;
+    if (typeof value === 'function')
+        return 'a function';
+    if (typeof (value === null || value === void 0 ? void 0 : value.then) === 'function')
+        return 'a Promise (it must not be async)';
+    try {
+        return (_a = JSON.stringify(value)) !== null && _a !== void 0 ? _a : String(value);
+    }
+    catch (_b) {
+        return String(value);
+    }
+}
 
 },
 "lib/cjs/highlight.js": function (module, exports, require) {
@@ -1790,12 +1926,15 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.toOpenSearch = toOpenSearch;
 const validator_js_1 = require("./validator.js");
 const errors_js_1 = require("./errors.js");
+const field_map_js_1 = require("./field-map.js");
+const OPTIONS = ['fieldMap', 'allowRaw', 'rawFields'];
 const isTerm = (p) => 'term' in p;
 /**
  * Convert a parsed CQL tree into an OpenSearch query clause.
  *
- * Assumes the index mappings in opensearch-init-service: string fields are
- * `keyword`, IP fields are `ip`, and a `raw.x` field is stored as `raw_x`.
+ * The index must map the fields as their CQL types: string fields `keyword`,
+ * number fields a numeric type, ip fields `ip`, boolean fields `boolean`.
+ * Where each field is (its name and nested path) comes from `fieldMap`.
  *
  *   =   term (exact, case-sensitive) on every type; several values → terms
  *   :   string → wildcard when the value has a `*`, otherwise term;
@@ -1805,34 +1944,49 @@ const isTerm = (p) => 'term' in p;
  *   > >= < <=  number or ip → range
  *   EXISTS → exists; AND → bool.filter; OR → bool.should; NOT → bool.must_not
  *
- * Field names are written as the field list spells them (`{ userAgent: ... }`
- * queries `userAgent`, whatever case the query used).
+ * By default field names are written as the field list spells them
+ * (`{ userAgent: ... }` queries `userAgent`, whatever case the query used).
+ * A field with a nested path gets its own `nested` query for each condition,
+ * so two conditions may match different entries.
  *
  * A `raw.` field has no known type; its operators map as above (`:` with
  * a `*` → wildcard, otherwise term, so an IP or CIDR works on an ip field).
  * A type from rawFields only changes which queries are valid: the clauses
- * are the same, as the index mapping decides how raw_x is matched.
+ * are the same, as the index mapping decides how the field is matched.
  *
  * The tree is validated first; an invalid tree throws the first CqlError.
+ * A bad option, or a fieldMap that returns no usable field, is a TypeError.
  */
 function toOpenSearch(tree, fields, options) {
+    (0, field_map_js_1.checkOptions)(options, OPTIONS, 'toOpenSearch');
+    const fieldMap = (0, field_map_js_1.fieldMapOption)(options);
     const errors = (0, validator_js_1.validate)(tree, fields, { allowRaw: options === null || options === void 0 ? void 0 : options.allowRaw, rawFields: options === null || options === void 0 ? void 0 : options.rawFields });
     if (errors.length) {
         const e = errors[0];
         throw new errors_js_1.CqlError(e.code, e.start, e.end, e.message, e.suggestion);
     }
-    const alert = !!(options === null || options === void 0 ? void 0 : options.alert);
     const names = (0, validator_js_1.fieldNames)(fields);
-    /** CQL field name → OpenSearch field name (as cased in the field list) and its nested path. */
+    const schema = (0, validator_js_1.normalizeSchema)(fields);
+    const rawSchema = (0, validator_js_1.normalizeRawFields)(options === null || options === void 0 ? void 0 : options.rawFields);
+    /** CQL field name → OpenSearch field name and nested path, from fieldMap. */
     function target(field) {
         var _a;
-        const name = field.startsWith('raw.') ? 'raw_' + field.slice(4) : (_a = names.get(field)) !== null && _a !== void 0 ? _a : field;
-        if (!alert)
-            return { name, path: null };
-        // Test the parsed (lowercase) name: the list may spell the prefix `Alert.`.
-        if (field.startsWith('alert.'))
-            return { name: name.slice(6), path: null };
-        return { name: 'matches_values.' + name, path: 'matches_values' };
+        const ref = (0, field_map_js_1.fieldRef)(field, names, schema, rawSchema);
+        if (!fieldMap)
+            return { name: ref.name, path: null };
+        const t = fieldMap({ ...ref }); // a copy, so fieldMap cannot change what other fields are given
+        if (typeof t !== 'object' || t === null || typeof t.name !== 'string' || t.name === '') {
+            throw new TypeError(`fieldMap must return { name, nested? } with a non-empty name; got ${(0, field_map_js_1.show)(t)} for ${field}`);
+        }
+        const path = (_a = t.nested) !== null && _a !== void 0 ? _a : null;
+        if (path !== null && (typeof path !== 'string' || path === '')) {
+            throw new TypeError(`fieldMap's nested must be a non-empty string or null; got ${(0, field_map_js_1.show)(t.nested)} for ${field}`);
+        }
+        // Inside a nested query OpenSearch wants the full path; any other name silently matches nothing.
+        if (path !== null && !t.name.startsWith(path + '.')) {
+            throw new TypeError(`fieldMap's name must be inside its nested path, e.g. ${path}.${t.name}; got ${(0, field_map_js_1.show)(t.name)} for ${field}`);
+        }
+        return { name: t.name, path };
     }
     function wrap(path, clause) {
         return path ? { nested: { path, query: { bool: { filter: [clause] } } } } : clause;
@@ -2923,7 +3077,7 @@ function negation(item, pad, unit) {
 "lib/cjs/validator.js": function (module, exports, require) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.MAX_SUGGESTIONS = exports.RAW_NAME = void 0;
+exports.MAX_SUGGESTIONS = exports.RAW_NAME = exports.TYPE_LABEL = void 0;
 exports.fieldEntries = fieldEntries;
 exports.normalizeSchema = normalizeSchema;
 exports.normalizeRawFields = normalizeRawFields;
@@ -2934,7 +3088,7 @@ const errors_js_1 = require("./errors.js");
 const quote_js_1 = require("./quote.js");
 const ip_js_1 = require("./ip.js");
 const regex_check_js_1 = require("./regex-check.js");
-const TYPE_LABEL = { string: '字串', number: '數字', ip: 'IP', boolean: '布林' };
+exports.TYPE_LABEL = { string: '字串', number: '數字', ip: 'IP', boolean: '布林' };
 const UNSUPPORTED_TYPES = new Set(['time', 'date']);
 /**
  * What each operator expects, by field type. Missing entry = operator not allowed.
@@ -3151,7 +3305,7 @@ function validate(tree, fields, options) {
                 return;
             case 'ip':
                 if (typeof value !== 'string') {
-                    report('value_type', loc, `${TYPE_LABEL.ip} 欄位的值要加雙引號`);
+                    report('value_type', loc, `${exports.TYPE_LABEL.ip} 欄位的值要加雙引號`);
                     return;
                 }
                 if ((0, ip_js_1.isIP)(value))
@@ -3205,7 +3359,7 @@ function validate(tree, fields, options) {
         const kind = type === 'raw' ? RAW_RULES[node.op] : RULES[type][node.op];
         if (!kind) {
             // raw. fields allow every operator, so only a typed field gets here.
-            const label = type === 'raw' ? 'raw.' : TYPE_LABEL[type];
+            const label = type === 'raw' ? 'raw.' : exports.TYPE_LABEL[type];
             let message;
             if (node.op === '=~')
                 message = `=~ 不能用在${label}欄位，Regex 只能用在字串欄位`;

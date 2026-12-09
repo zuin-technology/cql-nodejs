@@ -29,7 +29,7 @@ test('invalid: unquoted strings where a value goes, and characters CQL does not 
 
 test('field names with and/or segments and keywords inside strings stay what they are', () => {
   assert.deepEqual(kinds('raw.or = "AND"'), ['raw.or:field', '=:operator', '"AND":string']);
-  assert.deepEqual(kinds('alert.alert_subject : "*x*"'), ['alert.alert_subject:field', '::operator', '"*x*":string']);
+  assert.deepEqual(kinds('doc.subject : "*x*"'), ['doc.subject:field', '::operator', '"*x*":string']);
 });
 
 test('half-typed text: open strings and escapes', () => {

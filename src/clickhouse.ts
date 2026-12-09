@@ -1,7 +1,8 @@
-import { fieldNames, normalizeRawFields, normalizeSchema, validate } from './validator.js';
+import { TYPE_LABEL, fieldNames, normalizeRawFields, normalizeSchema, validate } from './validator.js';
 import { CqlError } from './errors.js';
 import { isCidr, isIP } from './ip.js';
-import type { CompareNode, Fields, Node, Value } from './types.js';
+import { checkOptions, fieldMapOption, fieldRef, show } from './field-map.js';
+import type { CompareNode, ExistsNode, FieldRef, Fields, Node, Value } from './types.js';
 
 /**
  * A ClickHouse WHERE condition with its query parameters. Values are never
@@ -14,7 +15,37 @@ export interface ClickHouseQuery {
   params: Record<string, string | number | boolean>;
 }
 
+/**
+ * A column's type, as far as the conversion needs it: `numeric` is an integer
+ * or float type (Int*, UInt*, Float*). Any of them may be Nullable.
+ */
+export type ClickHouseColumnType = 'String' | 'numeric' | 'Bool' | 'IPv6';
+
+/** Where a CQL field is in the table; see ClickHouseOptions.fieldMap. */
+export interface ClickHouseColumn {
+  /** The column name; written in the SQL as one quoted identifier. */
+  column: string;
+  /**
+   * The column's type. Left out or null, a `raw.` field (typed or not) is a
+   * String column, and a listed field's column follows its CQL type: string →
+   * String, number → numeric, boolean → Bool, ip → IPv6. A String column may
+   * hold a number, ip or boolean field: it is read through toFloat64OrNull or
+   * toIPv6OrNull, or compared as the text true or false. Any other pair is a
+   * TypeError for a listed field, and a `raw_column_type` CqlError for a
+   * `raw.` field (its type may be chosen in the query). `EXISTS` works on any
+   * column.
+   */
+  columnType?: ClickHouseColumnType | null;
+}
+
 export interface ClickHouseOptions {
+  /**
+   * Where each CQL field is in the table: its column and the column's type.
+   * Called for each condition. The default is `f => ({ column: f.name })`: the
+   * field list's spelling of a listed field, the CQL name of a `raw.` field,
+   * and the default column type (see ClickHouseColumn.columnType).
+   */
+  fieldMap?: ((field: FieldRef) => ClickHouseColumn) | null;
   /**
    * Parameter names are this prefix plus 0, 1, 2…; default `p`. Use a
    * different prefix when the same SQL already has parameters with those
@@ -23,21 +54,44 @@ export interface ClickHouseOptions {
   paramPrefix?: string;
   /** Allow `raw.` fields (default true); see ValidateOptions. */
   allowRaw?: boolean;
-  /** Types for some `raw.` fields; see ValidateOptions. */
+  /** Types for some `raw.` fields: they check the query, are FieldRef.type and say how a String column is read; see ValidateOptions. */
   rawFields?: Fields | null;
 }
+
+const OPTIONS = ['fieldMap', 'paramPrefix', 'allowRaw', 'rawFields'];
+const COLUMN_TYPES: readonly string[] = ['String', 'numeric', 'Bool', 'IPv6'];
+const DEFAULT_COLUMN_TYPE: Record<NonNullable<FieldRef['type']>, ClickHouseColumnType> = {
+  string: 'String', number: 'numeric', boolean: 'Bool', ip: 'IPv6',
+};
+
+/**
+ * How values are compared, by (CQL type, column type). The `…Text` ones read
+ * a String column as the CQL type; `raw` is an untyped raw field.
+ */
+type Kind = 'string' | 'number' | 'boolean' | 'ip' | 'numberText' | 'ipText' | 'booleanText' | 'raw';
+const KINDS = new Map<string, Kind>([
+  ['string String', 'string'],
+  ['number numeric', 'number'],
+  ['boolean Bool', 'boolean'],
+  ['ip IPv6', 'ip'],
+  ['number String', 'numberText'],
+  ['ip String', 'ipText'],
+  ['boolean String', 'booleanText'],
+  ['null String', 'raw'],
+]);
 
 /**
  * Convert a parsed CQL tree into a ClickHouse WHERE condition.
  *
- * Assumed table layout (no real schema yet; see README):
- *   - each CQL field is a column with the same name, cased as in the field list;
- *     `raw.x` is the column `raw_x`
- *   - string fields are `String`, number fields numeric, boolean fields `Bool`
- *   - ip fields are `IPv6` (IPv4 addresses stored as ::ffff:a.b.c.d)
- *   - `raw_*` columns are `String`, also for a raw field with a type in
- *     rawFields: an ip one is read through toIPv6OrNull, a number one through
- *     toFloat64OrNull, a boolean one is compared as the text true or false
+ * Where each field is comes from `fieldMap`; by default each CQL field is a
+ * column with the same name (cased as in the field list) of this type (see
+ * ClickHouseColumn.columnType):
+ *   - string → `String`, number → numeric, boolean → `Bool`
+ *   - ip → `IPv6` (IPv4 addresses stored as ::ffff:a.b.c.d)
+ *   - a `raw.` field, typed or not → `String`: a type from rawFields only
+ *     changes how the text is read, so the column need not change with it
+ *   - a `String` column holding a number, ip or boolean field is read through
+ *     toFloat64OrNull or toIPv6OrNull, or compared as the text true or false
  *   - columns may be Nullable; `EXISTS` is IS NOT NULL
  *
  *   =   equality; several values → IN
@@ -45,13 +99,17 @@ export interface ClickHouseOptions {
  *       ip → BETWEEN the first and last address of the CIDR
  *   =~  match() anchored to the whole value (CQL regexes match whole values)
  *   > >= < <=  comparison (ip values through toIPv6)
- *   NOT  NOT ifNull(..., 0): a NULL (missing value, or a raw value that is not
- *        a number or IP) counts as "no match", so NOT keeps the row, as
- *        OpenSearch must_not does
+ *   NOT  NOT ifNull(..., 0): a NULL (missing value, or text in a String column
+ *        that is not a number or IP) counts as "no match", so NOT keeps the
+ *        row, as OpenSearch must_not does
  *
- * The tree is validated first; an invalid tree throws the first CqlError.
+ * The tree is validated first; an invalid tree throws the first CqlError, and
+ * so does a `raw.` field whose type its column cannot hold (`raw_column_type`).
+ * A bad option, or a fieldMap that returns no usable column, is a TypeError.
  */
 export function toClickHouse(tree: Node, fields: Fields, options?: ClickHouseOptions | null): ClickHouseQuery {
+  checkOptions(options, OPTIONS, 'toClickHouse');
+  const fieldMap = fieldMapOption<ClickHouseColumn>(options);
   const prefix = paramPrefix(options);
   const errors = validate(tree, fields, { allowRaw: options?.allowRaw, rawFields: options?.rawFields });
   if (errors.length) {
@@ -74,10 +132,47 @@ export function toClickHouse(tree: Node, fields: Fields, options?: ClickHouseOpt
   const num = (v: number): string => param(v, Number.isInteger(v) ? 'Int64' : 'Float64');
   const ip = (v: string): string => `toIPv6(${str(v)})`;
 
-  /** The column for a CQL field, named as the field list spells it. */
-  function column(field: string): string {
-    const name = field.startsWith('raw.') ? 'raw_' + field.slice(4) : names.get(field) ?? field;
-    return '`' + name.replace(/[`\\]/g, (c) => '\\' + c) + '`';
+  /**
+   * The quoted column for a CQL field and how to compare its values, from
+   * fieldMap. `kind` is null only for EXISTS, which works on any column.
+   */
+  function target(node: CompareNode | ExistsNode): { col: string; kind: Kind | null } {
+    const field = node.field;
+    const ref = fieldRef(field, names, schema, rawSchema);
+    let name = ref.name;
+    let columnType: unknown = null;
+    if (fieldMap) {
+      const t = fieldMap({ ...ref }); // a copy: what fieldMap does to it cannot change the SQL
+      if (typeof t !== 'object' || t === null || typeof t.column !== 'string' || t.column === '') {
+        throw new TypeError(`fieldMap must return { column, columnType? } with a non-empty column; got ${show(t)} for ${field}`);
+      }
+      const nested = (t as { nested?: unknown }).nested;
+      if (nested !== undefined && nested !== null) {
+        throw new TypeError(`ClickHouse has no nested queries; fieldMap returned nested ${show(nested)} for ${field}`);
+      }
+      columnType = t.columnType ?? null;
+      if (columnType !== null && (typeof columnType !== 'string' || !COLUMN_TYPES.includes(columnType))) {
+        throw new TypeError(`fieldMap's columnType must be String, numeric, Bool or IPv6; got ${show(columnType)} for ${field}`);
+      }
+      name = t.column;
+    }
+    // raw. fields are String by default even with a type: the type may be set at query time, the column is not.
+    const type = columnType ?? (ref.raw || !ref.type ? 'String' : DEFAULT_COLUMN_TYPE[ref.type]);
+    const col = '`' + name.replace(/[`\\]/g, (c) => '\\' + c) + '`';
+    const kind = KINDS.get(`${ref.type} ${type}`);
+    if (!kind && node.type === 'compare') {
+      if (ref.raw) {
+        // The type of a raw. field may come from the query's author: an error in the query, not in the code.
+        const loc = node.fieldLoc ?? node;
+        const message = ref.type
+          ? `${field} 的欄位是 ${type} 型別，不能當成${TYPE_LABEL[ref.type]}查詢`
+          : `${field} 的欄位是 ${type} 型別，要先指定 ${field} 的型別才能查詢`;
+        throw new CqlError('raw_column_type', loc.start, loc.end, message);
+      }
+      const what = ref.type ? `${article(ref.type)} field` : 'an untyped raw field';
+      throw new TypeError(`Cannot read ${what} from ${article(String(type))} column (${field}); see ClickHouseColumn.columnType`);
+    }
+    return { col, kind: kind ?? null };
   }
 
   /** `col = a` or `col IN (a, b)`. */
@@ -88,22 +183,26 @@ export function toClickHouse(tree: Node, fields: Fields, options?: ClickHouseOpt
   const anyOf = (parts: string[]): string => (parts.length === 1 ? parts[0] : parts.map((p) => `(${p})`).join(' OR '));
 
   function convertCompare(node: CompareNode): string {
-    let col = column(node.field);
-    const raw = node.field.startsWith('raw.');
-    // A raw field is untyped ('raw') unless rawFields gives it a type.
-    const type = raw ? rawSchema.get(node.field) ?? 'raw' : schema.get(node.field);
+    const t = target(node);
+    let col = t.col;
     const op = node.op;
+    let type: 'string' | 'number' | 'boolean' | 'ip' | 'raw';
 
-    if (raw && type !== 'raw') {
-      // raw_* columns are String: read a typed one as its type (NULL when the text is not one).
-      if (type === 'ip') col = `toIPv6OrNull(${col})`;
-      else if (type === 'number') {
-        const target = `toFloat64OrNull(${col})`;
+    // A String column holding a typed field: read it as its type (NULL when the text is not one).
+    switch (t.kind) {
+      case 'numberText': {
+        const number = `toFloat64OrNull(${col})`;
         const nums = node.values.map((v) => param(v as number, 'Float64'));
-        return op === '=' ? equalsAny(target, nums) : `${target} ${op} ${nums[0]}`;
-      } else if (type === 'boolean') {
-        return equalsAny(col, node.values.map((v) => str(String(v))));
+        return op === '=' ? equalsAny(number, nums) : `${number} ${op} ${nums[0]}`;
       }
+      case 'booleanText':
+        return equalsAny(col, node.values.map((v) => str(String(v))));
+      case 'ipText':
+        col = `toIPv6OrNull(${col})`;
+        type = 'ip';
+        break;
+      default:
+        type = t.kind as 'string' | 'number' | 'boolean' | 'ip' | 'raw'; // never null for a compare
     }
 
     if (op === '=~') {
@@ -117,7 +216,7 @@ export function toClickHouse(tree: Node, fields: Fields, options?: ClickHouseOpt
         const p = pattern(v as string);
         if (type === 'ip') return cidrCondition(col, p.literal);
         if (p.like !== null) return `${col} LIKE ${str(p.like)}`;
-        // Untyped raw. fields: an IP or CIDR value is a range on the address, otherwise text.
+        // Untyped raw fields: an IP or CIDR value is a range on the address, otherwise text.
         if (type === 'raw' && (isIP(p.literal) || isCidr(p.literal))) {
           return cidrCondition(`toIPv6OrNull(${col})`, p.literal);
         }
@@ -128,7 +227,7 @@ export function toClickHouse(tree: Node, fields: Fields, options?: ClickHouseOpt
     if (op === '=') {
       if (type === 'ip') return equalsAny(col, node.values.map((v) => ip(v as string)));
       if (type === 'raw') {
-        // raw_* columns are String: compare numbers as numbers, everything else as text.
+        // An untyped raw field's column is String: compare numbers as numbers, everything else as text.
         const nums = node.values.filter((v): v is number => typeof v === 'number');
         const texts = node.values.filter((v) => typeof v !== 'number').map((v) => str(String(v)));
         const parts: string[] = [];
@@ -176,7 +275,7 @@ export function toClickHouse(tree: Node, fields: Fields, options?: ClickHouseOpt
       case 'compare':
         return convertCompare(node);
       case 'exists':
-        return `${column(node.field)} IS NOT NULL`;
+        return `${target(node).col} IS NOT NULL`;
       default:
         throw new Error(`unknown node type ${(node as { type?: unknown }).type}`);
     }
@@ -185,11 +284,14 @@ export function toClickHouse(tree: Node, fields: Fields, options?: ClickHouseOpt
   return { sql: `(${convert(tree)})`, params };
 }
 
+/** "a String", "an ip": a word with its indefinite article, for error messages. */
+const article = (word: string): string => (/^[aeiou]/i.test(word) ? 'an ' : 'a ') + word;
+
 /** The parameter-name prefix from the options; TypeError if it is not a valid name start. */
 export function paramPrefix(options: ClickHouseOptions | null | undefined): string {
   const prefix = options?.paramPrefix ?? 'p';
   if (typeof prefix !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(prefix)) {
-    throw new TypeError(`paramPrefix must be letters, digits or _ and not start with a digit; got ${JSON.stringify(prefix)}`);
+    throw new TypeError(`paramPrefix must be letters, digits or _ and not start with a digit; got ${show(prefix)}`);
   }
   return prefix;
 }

@@ -8,7 +8,7 @@ type SupportedType = 'string' | 'number' | 'ip' | 'boolean';
 /** What a value must look like for one operator. */
 type ValueKind = 'string' | 'pattern' | 'regex' | 'number' | 'boolean' | 'ip' | 'cidr' | 'any' | 'number_or_ip';
 
-const TYPE_LABEL: Record<SupportedType, string> = { string: '字串', number: '數字', ip: 'IP', boolean: '布林' };
+export const TYPE_LABEL: Record<SupportedType, string> = { string: '字串', number: '數字', ip: 'IP', boolean: '布林' };
 const UNSUPPORTED_TYPES = new Set<string>(['time', 'date']);
 
 /**

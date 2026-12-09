@@ -63,7 +63,9 @@ test('convert to OpenSearch', () => {
   const r = compiler.convert('host_name : "web*"', 'opensearch');
   assert.deepEqual(r, { ok: true, query: { wildcard: { host_name: { value: 'web*' } } }, errors: [] });
   const q = '(status >= 400) AND (src = "1.1.1.1")';
-  assert.deepEqual(compiler.convert(q, 'opensearch', { alert: true }).query, toOpenSearch(parse(q), FIELDS, { alert: true }));
+  const fieldMap = (f) => ({ name: 'entries.' + f.name, nested: 'entries' });
+  assert.deepEqual(compiler.convert(q, 'opensearch', { fieldMap }).query, toOpenSearch(parse(q), FIELDS, { fieldMap }));
+  assert.equal(compiler.convert(q, 'opensearch', { fieldMap }).query.bool.filter[0].nested.path, 'entries');
   const bad = compiler.convert('status = "404"', 'opensearch');
   assert.deepEqual([bad.ok, bad.query, bad.errors.map((e) => e.code)], [false, null, ['value_type']]);
   assert.deepEqual(compiler.convert('status =', 'opensearch').errors.map((e) => e.code), ['missing_value']);
@@ -83,7 +85,55 @@ test('convert to ClickHouse', () => {
 
 test('convert refuses an unknown target', () => {
   assert.throws(() => new CqlCompiler(FIELDS).convert('status = 1', 'mysql'), TypeError);
-  assert.throws(() => new CqlCompiler(FIELDS).convert('status = 1', 'clickhouse', { alert: true }), TypeError);
+});
+
+test('convert refuses an unknown option or a bad fieldMap, even when the CQL is invalid', () => {
+  const compiler = new CqlCompiler(FIELDS);
+  for (const cql of ['status = 1', 'status = "x"', 'status =']) {
+    assert.throws(() => compiler.convert(cql, 'clickhouse', { alert: true }), /Unknown option "alert" for convert to clickhouse/, cql);
+    assert.throws(() => compiler.convert(cql, 'opensearch', { alert: true }), /Unknown option "alert" for convert to opensearch/, cql);
+    assert.throws(() => compiler.convert(cql, 'opensearch', { paramPrefix: 'q' }), /Unknown option "paramPrefix"/, cql);
+    assert.throws(() => compiler.convert(cql, 'opensearch', { fieldMap: 'x' }), /fieldMap must be a function/, cql);
+    assert.throws(() => compiler.convert(cql, 'clickhouse', { fieldMap: {} }), /fieldMap must be a function/, cql);
+  }
+  assert.equal(compiler.convert('status = 1', 'opensearch', { alert: undefined, fieldMap: null }).ok, true);
+  assert.throws(() => compiler.convert('status = 1', 'opensearch', () => 1), { message: 'options must be an object, not a function' });
+});
+
+test('convert reads options as the converters do: an inherited fieldMap or paramPrefix counts', () => {
+  class Options {
+    fieldMap(f) { return { name: 'log_' + f.name }; }
+  }
+  class ChOptions {
+    get paramPrefix() { return 'q'; }
+    fieldMap(f) { return { column: 'log_' + f.name }; }
+  }
+  const compiler = new CqlCompiler(FIELDS);
+  assert.deepEqual(compiler.convert('status = 1', 'opensearch', new Options()).query, { term: { log_status: { value: 1 } } });
+  assert.deepEqual(compiler.convert('status = 1', 'opensearch', new Options()).query, toOpenSearch(parse('status = 1'), FIELDS, new Options()));
+  assert.deepEqual(compiler.convert('status = 1', 'clickhouse', new ChOptions()).query, { sql: '(`log_status` = {q0:Int64})', params: { q0: 1 } });
+});
+
+test('convert: fieldMap sees the types set with setRawFields and its column types', () => {
+  const compiler = new CqlCompiler({ Status: 'number' });
+  compiler.setRawFields({ 'raw.Port': 'number' });
+  const seen = [];
+  const fieldMap = (f) => { seen.push(f); return { column: f.raw ? 'extra_' + f.name.slice(4) : f.name, columnType: f.raw ? 'String' : null }; };
+  assert.deepEqual(compiler.convert('(status = 1) AND (raw.Port > 2) AND (raw.x = 3)', 'clickhouse', { fieldMap, paramPrefix: 'q' }).query, {
+    sql: '((`Status` = {q0:Int64}) AND (toFloat64OrNull(`extra_Port`) > {q1:Float64}) AND (toFloat64OrNull(`extra_x`) = {q2:Float64}))',
+    params: { q0: 1, q1: 2, q2: 3 },
+  });
+  assert.deepEqual(seen, [
+    { field: 'status', name: 'Status', raw: false, type: 'number' },
+    { field: 'raw.Port', name: 'raw.Port', raw: true, type: 'number' },
+    { field: 'raw.x', name: 'raw.x', raw: true, type: null },
+  ]);
+  // A CqlError from the caller's own fieldMap is not turned into a query error.
+  const { CqlError } = cql;
+  const mine = new CqlError('mine', 1, 1, 'x');
+  assert.throws(() => compiler.convert('status = 1', 'clickhouse', { fieldMap: () => { throw mine; } }), (e) => e === mine);
+  // A pair the column cannot hold is a TypeError from convert too.
+  assert.throws(() => compiler.convert('status = 1', 'clickhouse', { fieldMap: (f) => ({ column: f.name, columnType: 'IPv6' }) }), TypeError);
 });
 
 test('field lists: Map from another realm, Map-like objects', () => {

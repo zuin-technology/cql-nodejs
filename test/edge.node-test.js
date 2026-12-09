@@ -12,7 +12,7 @@ const FIELDS = {
   src: 'ip',
   is_blocked: 'boolean',
   '@timestamp': 'time',
-  'alert.subject': 'string',
+  'doc.subject': 'string',
 };
 
 function parseError(input) {
@@ -30,7 +30,7 @@ test('AND, OR, NOT and field names are case-insensitive', () => {
   assert.equal(t.items[0].field, 'host_name');
   assert.equal(t.items[1].type, 'not');
   assert.equal(t.items[1].item.field, 'x_forwarded_for');
-  assert.equal(parse('ALERT.Subject = "x"').field, 'alert.subject');
+  assert.equal(parse('DOC.Subject = "x"').field, 'doc.subject');
   assert.equal(parse('RAW.Remote_Addr = "x"').field, 'raw.Remote_Addr');
 });
 
@@ -261,7 +261,7 @@ test('validation: valid queries', () => {
     'raw.anything : "abc"',
     'raw.anything =~ "a.*"',
     'raw.anything EXISTS',
-    '(alert.subject = "brute force") AND (src = "192.168.1.65")',
+    '(doc.subject = "brute force") AND (src = "192.168.1.65")',
     '(NOT host_name EXISTS)',
     'host_name = ""',
   ];
@@ -294,7 +294,7 @@ test('validation: errors', () => {
     ['raw.anything =~ "^a"', 'unsupported_regex'],
     ['@timestamp EXISTS', 'unsupported_field_type'],
     ['nope EXISTS', 'unknown_field'],
-    ['alert.nope = "x"', 'unknown_field'],
+    ['doc.nope = "x"', 'unknown_field'],
   ];
   for (const [q, code] of cases) {
     const r = check(q, FIELDS);
