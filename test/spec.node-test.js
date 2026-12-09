@@ -105,6 +105,17 @@ test('positions: inside the query, or one past its end when something is missing
     }
   }
   assert.ok(pastEnd > 0, 'no case has an error at the end of the query');
+  // The exception: a string that is never closed is not "one past the end".
+  // It runs from its opening quote to the last character of the query.
+  const open = cases.syntax.invalid.filter((c) => c.error.code === 'unterminated_string');
+  for (const c of open) {
+    const chars = Array.from(c.cql);
+    assert.equal(chars[c.error.start - 1], '"', c.cql);
+    assert.equal(c.error.end, chars.length, c.cql);
+  }
+  assert.ok(open.some((c) => c.error.start === c.error.end), 'no case where the opening quote is the last character');
+  assert.ok(open.some((c) => /\s$/.test(c.cql)), 'no case where spaces follow the open string');
+  assert.ok(open.some((c) => c.cql.includes('(')), 'no case with an open string inside a list');
   assert.deepEqual(cases.syntax.invalid.find((c) => c.cql === '').error, { code: 'empty_query', start: 1, end: 1 });
   for (const c of cases.validation.invalid) {
     for (const e of c.errors) assert.ok(e.start >= 1 && e.start <= e.end && e.end <= length(c.cql), c.cql);

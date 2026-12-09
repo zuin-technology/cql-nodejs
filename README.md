@@ -212,7 +212,7 @@ compiler.resolveField('raw.other') // { field: 'raw.other', name: 'raw.other', r
 
 `{ code, start, end, message, suggestion? }`. `message` is Traditional Chinese; translate by `code`.
 
-- Positions are 1-based code points, `end` inclusive. An error for something missing at the end of the query is one past its last character: `start` and `end` are both the length plus 1.
+- Positions are 1-based code points, `end` inclusive. An error for something missing at the end of the query is one past its last character: `start` and `end` are both the length plus 1. A string that is never closed is not one of these: `unterminated_string` runs from the opening quote to the last character of the query.
 - Validation errors come in the order they are found, which is not always the order of their positions; [cql-v3.md](cql-v3.md) gives the order.
 
 ## Syntax

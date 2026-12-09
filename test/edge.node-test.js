@@ -332,6 +332,14 @@ test('check() returns parse errors without throwing', () => {
   assert.equal(r.errors[0].code, 'unquoted_string');
 });
 
+test('checkRegex: the case-insensitive hint uses the example name of the rules, john', () => {
+  const classes = Array.from('john', (ch) => `[${ch.toUpperCase()}${ch}]`).join('');
+  assert.equal(classes, '[Jj][Oo][Hh][Nn]');
+  const rules = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'cql-v3.md'), 'utf8');
+  assert.ok(rules.includes(`\`(?i)\` 不分大小寫：請改用 \`${classes}\``), 'cql-v3.md');
+  assert.ok(checkRegex('(?i)john').message.endsWith('不分大小寫請寫成 [Jj][Oo]…'), checkRegex('(?i)john').message);
+});
+
 test('checkRegex', () => {
   const ok = [
     'web.', '\\/api\\/.*', 'https?://.*', '/[0-9]{3}', '[GP][EU]T', '[a-z].*', '[^0-9].*',

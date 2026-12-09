@@ -4,7 +4,8 @@ import type { CqlErrorJSON } from './types.js';
  * Error thrown by the parser (first error only). The validator returns the
  * same data as plain objects (toJSON()).
  * Positions are 1-based, counted in characters (Unicode code points), and
- * `end` is inclusive. End of input is reported as start = end = length + 1.
+ * `end` is inclusive. End of input is reported as start = end = length + 1,
+ * except an unterminated string: opening quote to the last character.
  */
 export class CqlError extends Error {
   code: string;
