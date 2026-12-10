@@ -1,6 +1,8 @@
 # @zuin-technology/cql
 
-CQL v3 parser and validator, with autocomplete and syntax highlighting for query inputs.
+CQL parser and validator, with autocomplete and syntax highlighting for query inputs.
+
+**[Try it in the browser](https://zuin-technology.github.io/cql-nodejs)**
 
 ## Features
 
@@ -213,11 +215,11 @@ compiler.resolveField('raw.other') // { field: 'raw.other', name: 'raw.other', r
 `{ code, start, end, message, suggestion? }`. `message` is Traditional Chinese; translate by `code`.
 
 - Positions are 1-based code points, `end` inclusive. An error for something missing at the end of the query is one past its last character: `start` and `end` are both the length plus 1. A string that is never closed is not one of these: `unterminated_string` runs from the opening quote to the last character of the query.
-- Validation errors come in the order they are found, which is not always the order of their positions; [cql-v3.md](cql-v3.md) gives the order.
+- Validation errors come in the order they are found, which is not always the order of their positions; [cql.md](cql.md) gives the order.
 
 ## Syntax
 
-See [cql-v3.md](cql-v3.md) (Traditional Chinese). It ends with the grammar in EBNF. [spec/cases.json](spec/cases.json) has test cases as data (queries with their tree or their errors), for implementations in other programming languages. Both ship with the package: `require('@zuin-technology/cql/spec/cases.json')`, and `require.resolve('@zuin-technology/cql/cql-v3.md')` for the path of the rules.
+See [cql.md](cql.md) (Traditional Chinese). It ends with the grammar in EBNF. [spec/cases.json](spec/cases.json) has test cases as data (queries with their tree or their errors), for implementations in other programming languages. Both ship with the package: `require('@zuin-technology/cql/spec/cases.json')`, and `require.resolve('@zuin-technology/cql/cql.md')` for the path of the rules.
 
 ## License
 
@@ -225,9 +227,10 @@ This project is licensed under the [MIT License](LICENSE).
 
 ## Contributing
 
-Contributions are welcome! Please open an issue or submit a pull request on [GitHub](https://github.com/zuin-technology/cql-nodejs). Run `npm test`. To try the validator in a browser, open `index.html` from a clone of the repository; it loads `dist/cql.js`.
+Contributions are welcome! Please open an issue or submit a pull request on [GitHub](https://github.com/zuin-technology/cql-nodejs). Run `npm test`. `index.html` is the [demo page](https://zuin-technology.github.io/cql-nodejs); it loads `dist/cql.js`. GitHub Pages publishes the root of `main`, so every file of the repository is on that site.
 
 ## Links
 
+- [Demo](https://zuin-technology.github.io/cql-nodejs)
 - [Homepage](https://github.com/zuin-technology/cql-nodejs)
 - [Issues](https://github.com/zuin-technology/cql-nodejs/issues)

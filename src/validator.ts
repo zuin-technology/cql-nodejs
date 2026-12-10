@@ -13,7 +13,7 @@ const UNSUPPORTED_TYPES = new Set<string>(['time', 'date']);
 
 /**
  * What each operator expects, by field type. Missing entry = operator not allowed.
- * See "Field & Operator 說明" in cql-v3.md.
+ * See "Field & Operator 說明" in cql.md.
  */
 const RULES: Record<SupportedType, Partial<Record<Op, ValueKind>>> = {
   string: { '=': 'string', ':': 'pattern', '=~': 'regex' },
@@ -30,7 +30,7 @@ const looksNumeric = (s: string): boolean =>
 
 /**
  * `raw.` fields have no known type (unless rawFields gives one): every operator
- * is allowed, and each value only has to fit the operator (cql-v3.md decision 9). `:` takes any
+ * is allowed, and each value only has to fit the operator (cql.md decision 9). `:` takes any
  * string: a wildcard pattern on a text field, an IP or CIDR on an ip field.
  */
 const RAW_RULES: Record<Op, ValueKind> = {

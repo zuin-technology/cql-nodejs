@@ -1,7 +1,7 @@
 {
   "name": "@zuin-technology/cql",
-  "version": "1.0.0",
-  "description": "CQL v3 parser and validator, with autocomplete and syntax highlighting",
+  "version": "0.1.0",
+  "description": "CQL parser and validator, with autocomplete and syntax highlighting",
   "license": "MIT",
   "author": "Zuin Technology RD Team <rd@zuin.ai> (https://www.zuin.ai)",
   "keywords": [
@@ -38,13 +38,13 @@
       }
     },
     "./spec/cases.json": "./spec/cases.json",
-    "./cql-v3.md": "./cql-v3.md",
+    "./cql.md": "./cql.md",
     "./package.json": "./package.json"
   },
   "sideEffects": false,
   "files": [
     "lib",
-    "cql-v3.md",
+    "cql.md",
     "spec"
   ],
   "scripts": {

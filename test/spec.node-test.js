@@ -3,7 +3,7 @@
 // spec/cases.json holds the language's test cases as data, so that another
 // implementation of CQL (in any programming language) can run the same ones.
 // This file runs them against this package. The format is described in
-// cql-v3.md ("測試案例").
+// cql.md ("測試案例").
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -85,12 +85,12 @@ test('every error code of the parser and the validator has a case', () => {
 test('the package exports the cases and the rules, for other projects to read', () => {
   // The package can name itself, so this resolves through "exports" as it does for a project that installed it.
   assert.deepEqual(require('@zuin-technology/cql/spec/cases.json'), cases);
-  assert.equal(require.resolve('@zuin-technology/cql/cql-v3.md'), path.join(ROOT, 'cql-v3.md'));
+  assert.equal(require.resolve('@zuin-technology/cql/cql.md'), path.join(ROOT, 'cql.md'));
   const pkg = require('@zuin-technology/cql/package.json');
-  for (const shipped of ['cql-v3.md', 'spec']) assert.ok(pkg.files.includes(shipped), shipped);
+  for (const shipped of ['cql.md', 'spec']) assert.ok(pkg.files.includes(shipped), shipped);
 });
 
-// cql-v3.md says where an error is. The cases must show both kinds of position,
+// cql.md says where an error is. The cases must show both kinds of position,
 // or an implementation could follow the document and still differ.
 test('positions: inside the query, or one past its end when something is missing there', () => {
   const length = (text) => Array.from(text).length;

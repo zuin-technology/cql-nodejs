@@ -1,11 +1,11 @@
 'use strict';
 
-// The grammar of cql-v3.md ("文法"), written by hand as a recognizer: one method per
+// The grammar of cql.md ("文法"), written by hand as a recognizer: one method per
 // syntax rule, one pattern per word, and the rules the grammar leaves to prose.
 // It is not the parser and shares no code with it: grammar.node-test.js checks that
 // the two accept the same queries. When the grammar changes, change this with it.
 
-/** The rules of the EBNF block in cql-v3.md, in its order. */
+/** The rules of the EBNF block in cql.md, in its order. */
 const RULES = [
   'query', 'and_tail', 'or_tail', 'group', 'negation', 'filter', 'values', 'value', 'compare_op', 'match_op',
   'field', 'name', 'name_start', 'name_char', 'number', 'string', 'plain_char', 'escape', 'letter', 'digit',
