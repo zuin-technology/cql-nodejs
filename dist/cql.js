@@ -2906,5 +2906,5 @@ function load(id) {
   return module.exports;
 }
 root.CQL = load('lib/cjs/index.js');
-root.CQL_VERSION = "0.1.1";
+root.CQL_VERSION = "0.1.2";
 })(typeof globalThis !== 'undefined' ? globalThis : this);
