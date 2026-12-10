@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-10
+
+### Changed
+
+- Published from GitHub Actions, with npm provenance. The package itself is the same as 0.1.0.
+
 ## [0.1.0] - 2026-12-10
 
 First release.
@@ -29,5 +35,6 @@ First release.
 - ESM and CommonJS builds with TypeScript types, for Node.js 24 and later; no runtime
   dependencies. A browser bundle and demo page: https://zuin-technology.github.io/cql-nodejs
 
-[Unreleased]: https://github.com/zuin-technology/cql-nodejs/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/zuin-technology/cql-nodejs/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/zuin-technology/cql-nodejs/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/zuin-technology/cql-nodejs/releases/tag/v0.1.0
