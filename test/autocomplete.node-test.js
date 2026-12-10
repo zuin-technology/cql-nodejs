@@ -17,7 +17,10 @@ const FIELDS = vm.runInNewContext('(' + html.match(/var DEFAULT_FIELDS = (\{[\s\
 /** A tiny editor: text with the caret marked by "|". */
 function editor(start) {
   const at = start.indexOf('|');
-  const s = { text: start.replace('|', ''), caret: at < 0 ? start.length : at };
+  const s = {
+    text: at < 0 ? start : start.slice(0, at) + start.slice(at + 1),
+    caret: at < 0 ? start.length : at,
+  };
   const set = (r) => { s.text = r.text; s.caret = r.caret; };
   return {
     get state() { return s.text.slice(0, s.caret) + '|' + s.text.slice(s.caret); },

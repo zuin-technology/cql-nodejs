@@ -233,6 +233,25 @@ test('quote() escapes backslash before quote', () => {
   assert.deepEqual(parse(`host_name : ${quote(text)}`).values, ['C:\\\\a\\*"?']);
 });
 
+test('stringify() safely escapes stray backslashes in hand-built : patterns', () => {
+  const pat = (v) => stringify({ type: 'compare', field: 'host_name', op: ':', values: [v] });
+  // Valid pattern escapes (\\ and \*) are preserved for exact round-tripping
+  assert.equal(pat('foo\\\\"'), 'host_name : "foo\\\\\\""');
+  assert.equal(pat('foo\\**'), 'host_name : "foo\\**"');
+  // Stray backslashes cannot escape the closing quote or break out of the string literal
+  assert.equal(pat('a\\"'), 'host_name : "a\\\\\\""');
+  assert.equal(pat('abc\\'), 'host_name : "abc\\\\"');
+  assert.equal(pat('C:\\temp'), 'host_name : "C:\\\\temp"');
+  assert.equal(pat('\\\\\\"'), 'host_name : "\\\\\\\\\\""');
+  assert.deepEqual(parse(pat('\\\\\\"')).values, ['\\\\\\\\"']);
+  const injected = pat('a\\") OR (b = "c');
+  const parsed = parse(injected);
+  assert.equal(parsed.type, 'compare');
+  assert.equal(parsed.field, 'host_name');
+  assert.equal(parsed.op, ':');
+  assert.deepEqual(parsed.values, ['a\\\\") OR (b = "c']);
+});
+
 test('validation: valid queries', () => {
   const ok = [
     'src = "192.168.1.65"',
