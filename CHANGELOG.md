@@ -1,0 +1,33 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-10
+
+First release.
+
+### Added
+
+- Parse and validate CQL queries (see `cql.md`): syntax, field names and value types, with
+  error positions and suggested fixes. `CqlCompiler` keeps the field list; `check`, `parse` and
+  `validate` are also exported as functions.
+- `raw.*` fields: allowed by default (`allowRaw`), and given a type at run time with
+  `setRawFields`.
+- Building a backend query from the validated tree: `CqlCompiler#resolveField` and
+  `fieldResolver` give each field's spelling in the field list, whether it is a `raw.*` field,
+  and its type.
+- Editor support: autocomplete (`suggest`, `applySuggestion`, `finishValue`, `typeChar`), syntax
+  highlighting (`highlight`) and multi-line formatting (`format`).
+- Helpers: `quote`, `checkRegex`, `isIP`, `isCidr` and `stringify`.
+- The grammar in EBNF (in `cql.md`) and test cases as data (`spec/cases.json`), both exported,
+  for other implementations to check against.
+- ESM and CommonJS builds with TypeScript types, for Node.js 24 and later; no runtime
+  dependencies. A browser bundle and demo page: https://zuin-technology.github.io/cql-nodejs
+
+[Unreleased]: https://github.com/zuin-technology/cql-nodejs/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/zuin-technology/cql-nodejs/releases/tag/v0.1.0
