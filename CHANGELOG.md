@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-10
+
+### Fixed
+
+- `stringify()` now escapes stray backslashes in `:` patterns (while preserving valid `\\` and `\*`
+  escapes), preventing hand-built ASTs from breaking out of CQL string literals (#19, #20).
+
 ## [0.1.1] - 2026-12-10
 
 ### Changed
@@ -35,6 +42,7 @@ First release.
 - ESM and CommonJS builds with TypeScript types, for Node.js 24 and later; no runtime
   dependencies. A browser bundle and demo page: https://zuin-technology.github.io/cql-nodejs
 
-[Unreleased]: https://github.com/zuin-technology/cql-nodejs/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/zuin-technology/cql-nodejs/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/zuin-technology/cql-nodejs/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/zuin-technology/cql-nodejs/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/zuin-technology/cql-nodejs/releases/tag/v0.1.0
