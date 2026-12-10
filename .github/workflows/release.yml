@@ -1,0 +1,125 @@
+name: Release
+
+# When the version in package.json has no v<version> tag yet, test and publish the package to npm,
+# then tag the commit and create the GitHub Release, whose notes are the version's CHANGELOG.md
+# section.
+#
+# To release: set "version" in package.json, and in CHANGELOG.md (https://keepachangelog.com/en/1.1.0/)
+# move the [Unreleased] changes into a "## [<version>] - YYYY-MM-DD" section with its link, then
+# merge to main. Without that section this workflow does not publish.
+#
+# It also runs when only CHANGELOG.md changes: if a release was refused for a missing or wrong
+# section, the follow-up that fixes the CHANGELOG gets the version released. Versions that already
+# have a tag are skipped, so later edits do nothing.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "package.json"
+      - "CHANGELOG.md"
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      value: ${{ steps.get_version.outputs.value }}
+      tagged: ${{ steps.tagged.outputs.tagged }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - name: Read version from package.json
+        id: get_version
+        run: echo "value=$(jq -r .version package.json)" >> "$GITHUB_OUTPUT"
+      - name: "Check: does the version already have a git tag"
+        id: tagged
+        env:
+          VERSION: ${{ steps.get_version.outputs.value }}
+        run: |
+          if git show-ref --tags --verify --quiet -- "refs/tags/v$VERSION"; then
+            echo "tagged=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "tagged=0" >> "$GITHUB_OUTPUT"
+          fi
+      - name: "Check: CHANGELOG has a section for the new version"
+        if: steps.get_version.outputs.value != '0.0.0' && steps.tagged.outputs.tagged == '0'
+        env:
+          VERSION: ${{ steps.get_version.outputs.value }}
+        run: bash .github/scripts/check-changelog.sh "$VERSION"
+
+  publish:
+    runs-on: ubuntu-latest
+    needs: version
+    if: needs.version.outputs.value != '0.0.0' && needs.version.outputs.tagged == '0'
+    # Must match the environment in the package's trusted publisher on npmjs.com, or npm refuses
+    # the publish. The environment also holds the approval before publishing.
+    environment: release
+    permissions:
+      contents: read
+      # Needed for npm trusted publishing and provenance.
+      id-token: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Use Node.js 24.x
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24.x
+          registry-url: "https://registry.npmjs.org"
+      - name: Install dependencies
+        run: npm ci
+      - name: Run tests
+        run: npm test
+      - name: Update npm
+        run: npm install -g npm@latest
+      - name: Publish package
+        # prepack runs the build. A pre-release version (e.g. 1.1.0-rc.1) goes to the "next"
+        # dist-tag so it never becomes "latest" on npm.
+        env:
+          VERSION: ${{ needs.version.outputs.value }}
+          # Only used until trusted publishing is configured on npmjs.com; npm prefers trusted
+          # publishing when both are available.
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [[ "$VERSION" == *-* ]]; then
+            npm publish --tag next
+          else
+            npm publish
+          fi
+
+  release:
+    runs-on: ubuntu-latest
+    needs: [version, publish]
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      # The release notes are the version's CHANGELOG section, so they are written in one place.
+      - name: Release notes from CHANGELOG
+        env:
+          VERSION: ${{ needs.version.outputs.value }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          {
+            bash .github/scripts/changelog-section.sh "$VERSION"
+            echo
+            echo "All releases: [CHANGELOG.md](https://github.com/$REPOSITORY/blob/v$VERSION/CHANGELOG.md)"
+          } > "$RUNNER_TEMP/release-notes.md"
+      - uses: ncipollo/release-action@339a81892b84b4eeb0f6e744e4574d79d0d9b8dd # v1.21.0
+        with:
+          commit: ${{ github.sha }}
+          tag: v${{ needs.version.outputs.value }}
+          name: Release v${{ needs.version.outputs.value }}
+          # GitHub appends the generated list of PRs after this.
+          bodyFile: ${{ runner.temp }}/release-notes.md
+          generateReleaseNotes: true
+          immutableCreate: true
+          skipIfReleaseExists: true
+          makeLatest: ${{ !contains(needs.version.outputs.value, '-') }}
+          prerelease: ${{ contains(needs.version.outputs.value, '-') }}
