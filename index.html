@@ -224,7 +224,7 @@
     boolean: 'true 或 false'
   };
   /** The name after "raw.", as the parser reads field names. */
-  var RAW_NAME = /^[A-Za-z_@][A-Za-z0-9_]*(\.[A-Za-z_@][A-Za-z0-9_]*)*$/;
+  var RAW_NAME = /^[A-Za-z0-9_@][A-Za-z0-9_]*(\.[A-Za-z0-9_@][A-Za-z0-9_]*)*$/;
   /** ac.active for the "+ custom raw field" row, above the options. */
   var RAW_INDEX = -1;
 
@@ -724,7 +724,7 @@
       return;
     }
     if (!RAW_NAME.test(name)) {
-      form.error.textContent = '名稱只能有英文字母、數字、_，用 . 分段，每段開頭是英文字母、_ 或 @';
+      form.error.textContent = '名稱只能有英文字母、數字、_，用 . 分段，每段開頭是英文字母、數字、_ 或 @';
       return;
     }
     var next = Object.assign({}, rawFields);

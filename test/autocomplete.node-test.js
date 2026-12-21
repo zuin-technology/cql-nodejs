@@ -392,7 +392,7 @@ test('Enter closes a list right after its last item', () => {
 });
 
 test('raw names are offered only as the parser reads them; a time field gets its own hint', () => {
-  assert.deepEqual(cql.suggest('raw.1x', 6, FIELDS).options.map((o) => o.value), []);
+  assert.deepEqual(cql.suggest('raw.a-x', 7, FIELDS).options.map((o) => o.value), []);
   assert.equal(cql.suggest('raw.a_1.b', 9, FIELDS).options[0].value, 'raw.a_1.b');
   assert.deepEqual(cql.suggest('ts', 2, { ts: 'time' }).hints.map((h) => h.code), ['unsupported_field']);
 });

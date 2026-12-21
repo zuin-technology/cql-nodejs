@@ -87,7 +87,7 @@ test('a bad list throws a TypeError and keeps the list set before', () => {
   const bad = [
     { original_src: 'ip' },
     { 'raw.': 'ip' },
-    { 'raw.1a': 'ip' },
+    { 'raw.-a': 'ip' },
     { 'rawx.a': 'ip' },
     { 'raw.a-b': 'ip' },
     { 'raw.a': 'keyword' },
@@ -249,4 +249,14 @@ test('the README setRawFields example', () => {
   assert.deepEqual(codes(compiler.parse('raw.original_src : "abc*"')), ['invalid_cidr']);
   compiler.setRawFields({ 'raw.port': 'number' });
   assert.equal(compiler.parse('raw.original_src : "abc*"').ok, true);
+});
+
+test('a raw. name part may start with a digit, other fields may not', () => {
+  for (const q of ['raw.2fa_enabled = true', 'raw.a.2fa : "x"', 'RAW.2fa EXISTS']) {
+    assert.doesNotThrow(() => cql.parse(q), q);
+  }
+  assert.throws(() => cql.parse('host.2fa = 1'), { code: 'unexpected_char' });
+  const s = cql.suggest('raw.2fa', 7, { status: 'number' });
+  assert.ok(s.options.some((o) => o.value === 'raw.2fa' && o.code === 'raw_field'));
+  assert.equal(cql.highlight('raw.2fa = 1')[0].kind, 'field');
 });

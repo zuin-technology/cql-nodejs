@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `suggest()` returns `step: 'field'` with the typed non-English text as `keyword` in the field position,
   so a UI can filter fields by translated names; `applySuggestion()` replaces that text with the field name.
+- Parts of a `raw.` field name may start with a digit (`raw.2fa_enabled`); other field names still may not.
 
 ## [0.1.2] - 2026-12-10
 

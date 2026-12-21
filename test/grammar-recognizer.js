@@ -8,11 +8,11 @@
 /** The rules of the EBNF block in cql.md, in its order. */
 const RULES = [
   'query', 'and_tail', 'or_tail', 'group', 'negation', 'filter', 'values', 'value', 'compare_op', 'match_op',
-  'field', 'name', 'name_start', 'name_char', 'number', 'string', 'plain_char', 'escape', 'letter', 'digit',
+  'field', 'raw_field', 'raw_name', 'name', 'name_start', 'name_char', 'number', 'string', 'plain_char', 'escape', 'letter', 'digit',
 ];
 
 // field, number and string. Each is read as the longest text that fits.
-const FIELD = /[A-Za-z_@][A-Za-z0-9_]*(?:\.[A-Za-z_@][A-Za-z0-9_]*)*/y;
+const FIELD = /(?:[Rr][Aa][Ww](?:\.[A-Za-z0-9_@][A-Za-z0-9_]*)+|[A-Za-z_@][A-Za-z0-9_]*(?:\.[A-Za-z_@][A-Za-z0-9_]*)*)/y;
 const NUMBER = /-?[0-9]+(?:\.[0-9]+)?/y;
 const STRING = /"(?:[^"\\]|\\.)*"/suy;
 
@@ -143,7 +143,7 @@ class Recognizer {
     return this.string(op) || this.number() || this.keyword('true') || this.keyword('false');
   }
 
-  // field = name , { "." , name } ;   Not a reserved word.
+  // field = name , { "." , name } | raw_field ;   Not a reserved word.
   field() {
     const w = this.word(FIELD);
     if (w === null || RESERVED.has(w.toLowerCase())) return false;

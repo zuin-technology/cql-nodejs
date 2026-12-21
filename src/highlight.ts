@@ -30,8 +30,9 @@ export interface HighlightToken {
  * word | whitespace | anything else, one code point at a time (u flag: an emoji stays whole).
  */
 const TOKEN = /("(?:\\[\s\S]?|[^"\\])*"?)|(=~|>=|<=|=|:|>|<)|([()])|(,)|([\w.@*-]+)|(\s+)|([\s\S])/gu;
-/** A field name as the parser reads it: name { "." name }, name = [A-Za-z_@][A-Za-z0-9_]*. */
-const FIELD = /^[A-Za-z_@][A-Za-z0-9_]*(\.[A-Za-z_@][A-Za-z0-9_]*)*$/;
+/** A field name as the parser reads it: name { "." name }, name = [A-Za-z_@][A-Za-z0-9_]*;
+ * after raw. a part may start with a digit. */
+const FIELD = /^(raw(\.[A-Za-z0-9_@][A-Za-z0-9_]*)+|[A-Za-z_@][A-Za-z0-9_]*(\.[A-Za-z_@][A-Za-z0-9_]*)*)$/i;
 const NUMBER = /^-?\d+(\.\d+)?$/;
 
 /** What may come next: a field (or NOT), an operator (or EXISTS), a value, or AND / OR / ")". */
