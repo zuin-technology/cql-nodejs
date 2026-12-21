@@ -306,12 +306,16 @@ function parseOperator(before: string, masked: string, ctx: Context, start: numb
   return ctx;
 }
 
+const NON_ASCII_WORD = /^[^\x00-\x7F\s\p{P}\p{S}]+$/u;
+
 function parseCondition(before: string, masked: string, ctx: Context, env: Env): Context {
   const not = /^NOT\s+/i.exec(before.slice(ctx.segmentStart));
   const offset = ctx.segmentStart + (not ? not[0].length : 0);
   const rest = before.slice(offset);
   const withNot = { ...ctx, not: !!not };
   if (/^[\w.@]*$/.test(rest)) return { ...withNot, step: 'field', keyword: rest, keywordStart: offset };
+  // Non-English text (e.g. a translated field name) alone in the field position is still a field keyword.
+  if (NON_ASCII_WORD.test(rest)) return { ...withNot, step: 'field', keyword: rest, keywordStart: offset };
   const name = /^([\w.@]+)(\s+|(?=[=:<>]))/.exec(rest);
   if (!name) return withNot;
   const withField = { ...withNot, fieldName: name[1], ...findField(env, name[1]) };
@@ -532,7 +536,7 @@ export function suggest(text: string, caret: number, fields: Fields, options?: S
         }
         else if (!found.field && !choices.some((o) => /^raw\./i.test(o.value))) hints.push(hint('raw_not_allowed'));
       } else if (/^raw\.$/i.test(ctx.keyword)) hints.push(hint('raw_name'));
-      else if (!choices.length) hints.push(hint(findField(env, ctx.keyword).fieldHint === 'unsupported_field' ? 'unsupported_field' : 'no_field'));
+      else if (!choices.length && !NON_ASCII_WORD.test(ctx.keyword)) hints.push(hint(findField(env, ctx.keyword).fieldHint === 'unsupported_field' ? 'unsupported_field' : 'no_field'));
       break;
     case 'operator':
       choices = operatorOptions(ctx);

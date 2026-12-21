@@ -472,3 +472,20 @@ test('Enter ends a typed string that was never closed, before the ) it ran over'
   assert.equal(AC.finishValue('host_name = "ab)', 14, FIELDS), null);
   assert.equal(AC.finishValue('host_name = "a\\)', 15, FIELDS), null);
 });
+
+test('non-English text in the field position is a field keyword', () => {
+  const fields = { alert_subject: 'string', status: 'number' };
+  const a = cql.suggest('威脅名稱', 4, fields);
+  assert.deepEqual([a.step, a.keyword, a.replaceStart, a.hints], ['field', '威脅名稱', 0, []]);
+  const b = cql.suggest('(status = 1) AND (威脅', 20, fields);
+  assert.deepEqual([b.step, b.keyword, b.replaceStart], ['field', '威脅', 18]);
+  const c = cql.suggest('NOT 威脅', 6, fields);
+  assert.deepEqual([c.step, c.keyword, c.replaceStart], ['field', '威脅', 4]);
+  assert.equal(cql.suggest('alert威脅', 7, fields).step, 'none');
+  const v = cql.suggest('alert_subject = 威脅', 18, fields);
+  assert.deepEqual([v.step, v.keyword], ['value', '威脅']);
+  const field = { kind: 'field', value: 'alert_subject' };
+  assert.deepEqual(cql.applySuggestion('威脅名稱', 4, fields, field), { text: 'alert_subject ', caret: 14 });
+  assert.deepEqual(cql.applySuggestion('(status = 1) AND (威脅', 20, fields, field),
+    { text: '(status = 1) AND (alert_subject ', caret: 32 });
+});
