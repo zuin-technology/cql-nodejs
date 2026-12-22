@@ -210,12 +210,16 @@ function parseOperator(before, masked, ctx, start) {
         return { ...ctx, step: 'operator', keyword: afterField, keywordStart: start };
     return ctx;
 }
+const NON_ASCII_WORD = /^[^\x00-\x7F\s\p{P}\p{S}]+$/u;
 function parseCondition(before, masked, ctx, env) {
     const not = /^NOT\s+/i.exec(before.slice(ctx.segmentStart));
     const offset = ctx.segmentStart + (not ? not[0].length : 0);
     const rest = before.slice(offset);
     const withNot = { ...ctx, not: !!not };
     if (/^[\w.@]*$/.test(rest))
+        return { ...withNot, step: 'field', keyword: rest, keywordStart: offset };
+    // Non-English text (e.g. a translated field name) alone in the field position is still a field keyword.
+    if (NON_ASCII_WORD.test(rest))
         return { ...withNot, step: 'field', keyword: rest, keywordStart: offset };
     const name = /^([\w.@]+)(\s+|(?=[=:<>]))/.exec(rest);
     if (!name)
@@ -458,7 +462,7 @@ function suggest(text, caret, fields, options) {
             }
             else if (/^raw\.$/i.test(ctx.keyword))
                 hints.push(hint('raw_name'));
-            else if (!choices.length)
+            else if (!choices.length && !NON_ASCII_WORD.test(ctx.keyword))
                 hints.push(hint(findField(env, ctx.keyword).fieldHint === 'unsupported_field' ? 'unsupported_field' : 'no_field'));
             break;
         case 'operator':
@@ -996,8 +1000,9 @@ exports.highlight = highlight;
  * word | whitespace | anything else, one code point at a time (u flag: an emoji stays whole).
  */
 const TOKEN = /("(?:\\[\s\S]?|[^"\\])*"?)|(=~|>=|<=|=|:|>|<)|([()])|(,)|([\w.@*-]+)|(\s+)|([\s\S])/gu;
-/** A field name as the parser reads it: name { "." name }, name = [A-Za-z_@][A-Za-z0-9_]*. */
-const FIELD = /^[A-Za-z_@][A-Za-z0-9_]*(\.[A-Za-z_@][A-Za-z0-9_]*)*$/;
+/** A field name as the parser reads it: name { "." name }, name = [A-Za-z_@][A-Za-z0-9_]*;
+ * after raw. a part may start with a digit. */
+const FIELD = /^(raw(\.[A-Za-z0-9_@][A-Za-z0-9_]*)+|[A-Za-z_@][A-Za-z0-9_]*(\.[A-Za-z_@][A-Za-z0-9_]*)*)$/i;
 const NUMBER = /^-?\d+(\.\d+)?$/;
 /**
  * Split text into tokens: `field`, `operator` (= : =~ > >= < <=), `keyword`
@@ -1453,8 +1458,10 @@ class Lexer {
         let j = s + 1;
         while (j < cs.length && isNameChar(cs[j]))
             j++;
+        // After "raw." a part may also start with a digit: raw.2fa_enabled
+        const isRaw = cs.slice(s, j).join('').toLowerCase() === 'raw';
         // field = name { "." name }
-        while (cs[j] === '.' && j + 1 < cs.length && isNameStart(cs[j + 1])) {
+        while (cs[j] === '.' && j + 1 < cs.length && (isNameStart(cs[j + 1]) || (isRaw && isDigit(cs[j + 1])))) {
             j += 2;
             while (j < cs.length && isNameChar(cs[j]))
                 j++;
@@ -2602,8 +2609,8 @@ function assertFieldType(name, type) {
         throw new TypeError(`Unknown field type "${String(type)}" for "${name}"; use string, number, ip, boolean, time or date`);
     }
 }
-/** A whole raw field name, as the parser reads names: raw { "." [A-Za-z_@][A-Za-z0-9_]* }. */
-exports.RAW_NAME = /^raw(\.[A-Za-z_@][A-Za-z0-9_]*)+$/i;
+/** A whole raw field name, as the parser reads names: raw { "." [A-Za-z0-9_@][A-Za-z0-9_]* }. */
+exports.RAW_NAME = /^raw(\.[A-Za-z0-9_@][A-Za-z0-9_]*)+$/i;
 /**
  * The types given for `raw.` fields, keyed as the parser writes the name:
  * `raw.` in lowercase, the rest as given (it is case-sensitive). Throws a

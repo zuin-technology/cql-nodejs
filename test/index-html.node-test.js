@@ -127,7 +127,7 @@ test('index.html reads the other saved settings as before', () => {
   assert.deepEqual([off.autocomplete, off.allowRaw], [false, false]);
   const raw = { 'raw.port': 'number', 'raw.a.b': 'ip' };
   assert.deepEqual(start({ 'cql.rawFields': JSON.stringify(raw) }).state.rawFields, raw);
-  for (const bad of ['{"port":"number"}', '{"raw.port":"keyword"}', '{"raw.1a":"string"}', '[]', 'null', '{']) {
+  for (const bad of ['{"port":"number"}', '{"raw.port":"keyword"}', '{"raw.a-b":"string"}', '[]', 'null', '{']) {
     assert.deepEqual(start({ 'cql.rawFields': bad }).state.rawFields, {}, bad);
   }
 });

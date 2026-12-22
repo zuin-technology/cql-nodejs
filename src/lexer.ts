@@ -232,8 +232,10 @@ export class Lexer {
     const s = this.i;
     let j = s + 1;
     while (j < cs.length && isNameChar(cs[j])) j++;
+    // After "raw." a part may also start with a digit: raw.2fa_enabled
+    const isRaw = cs.slice(s, j).join('').toLowerCase() === 'raw';
     // field = name { "." name }
-    while (cs[j] === '.' && j + 1 < cs.length && isNameStart(cs[j + 1])) {
+    while (cs[j] === '.' && j + 1 < cs.length && (isNameStart(cs[j + 1]) || (isRaw && isDigit(cs[j + 1])))) {
       j += 2;
       while (j < cs.length && isNameChar(cs[j])) j++;
     }

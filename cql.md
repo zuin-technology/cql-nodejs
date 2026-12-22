@@ -268,7 +268,9 @@ value      = string | number | "true" | "false" ;
 compare_op = ">" | ">=" | "<" | "<=" ;
 match_op   = "=" | ":" | "=~" ;
 
-field      = name , { "." , name } ;
+field      = name , { "." , name } | raw_field ;
+raw_field  = "raw" , "." , raw_name , { "." , raw_name } ;
+raw_name   = ( name_start | digit ) , { name_char } ;
 name       = name_start , { name_char } ;
 name_start = letter | "_" | "@" ;
 name_char  = letter | digit | "_" ;
@@ -287,6 +289,7 @@ digit      = ? 0 到 9 ? ;
   * 每個詞都讀到最長：`=~`、`>=`、`<=` 不會拆成 `=`、`>`、`<` 和後面的字元；名稱和數字讀到不能再讀為止
     * `(a = 1)AND(b = 2)` 可以不加空白
     * `a EXISTS`、`(NOT a = 1)` 的空白不能省：`aEXISTS` 是一個名稱；`(NOTa = 1)` 的欄位是 `NOTa`，沒有否定
+* `raw_field` 的 `raw` 不分大小寫，`raw.` 後面的每一段可以用數字開頭，例如 `raw.2fa_enabled`；一般欄位的名稱不能用數字開頭
 * `AND`、`OR`、`NOT` 不分大小寫；`EXISTS` 只能大寫；`true`、`false` 只能小寫
 * 沒有 `.` 的名稱如果不分大小寫等於 `and`、`or`、`not`、`exists`、`true`、`false`，就不是 `field`；有 `.` 的名稱都是 `field`，例如 `a.exists`、`and.x`
 * `number` 轉成 IEEE 754 雙精度浮點數後，絕對值不能超過 9007199254740991；小數最多 20 位

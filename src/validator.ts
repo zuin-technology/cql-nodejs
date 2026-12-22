@@ -80,8 +80,8 @@ function assertFieldType(name: string, type: unknown): asserts type is FieldType
   }
 }
 
-/** A whole raw field name, as the parser reads names: raw { "." [A-Za-z_@][A-Za-z0-9_]* }. */
-export const RAW_NAME = /^raw(\.[A-Za-z_@][A-Za-z0-9_]*)+$/i;
+/** A whole raw field name, as the parser reads names: raw { "." [A-Za-z0-9_@][A-Za-z0-9_]* }. */
+export const RAW_NAME = /^raw(\.[A-Za-z0-9_@][A-Za-z0-9_]*)+$/i;
 
 /**
  * The types given for `raw.` fields, keyed as the parser writes the name:
