@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-22
+
 ### Added
 
 - `suggest()` returns `step: 'field'` with the typed non-English text as `keyword` in the field position,
@@ -48,7 +50,8 @@ First release.
 - ESM and CommonJS builds with TypeScript types, for Node.js 24 and later; no runtime
   dependencies. A browser bundle and demo page: https://zuin-technology.github.io/cql-nodejs
 
-[Unreleased]: https://github.com/zuin-technology/cql-nodejs/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/zuin-technology/cql-nodejs/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/zuin-technology/cql-nodejs/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/zuin-technology/cql-nodejs/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/zuin-technology/cql-nodejs/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/zuin-technology/cql-nodejs/releases/tag/v0.1.0
