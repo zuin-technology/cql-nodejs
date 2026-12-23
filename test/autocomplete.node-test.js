@@ -489,3 +489,70 @@ test('non-English text in the field position is a field keyword', () => {
   assert.deepEqual(cql.applySuggestion('(status = 1) AND (威脅', 20, fields, field),
     { text: '(status = 1) AND (alert_subject ', caret: 32 });
 });
+
+test('autocomplete inserts spaces between field, operator, and values', () => {
+  // Typing operators without spaces automatically adds spaces around the operator (including >=, <=, =~).
+  assert.equal(editor('|').type('status=404').state, 'status = 404|');
+  assert.equal(editor('|').type('host_name:"john*"').state, 'host_name : "john*"|');
+  assert.equal(editor('|').type('status>400').state, 'status > 400|');
+  assert.equal(editor('|').type('status>=500').state, 'status >= 500|');
+  assert.equal(editor('|').type('status<500').state, 'status < 500|');
+  assert.equal(editor('|').type('status<=500').state, 'status <= 500|');
+  assert.equal(editor('|').type('host_name=~"web.*"').state, 'host_name =~ "web.*"|');
+  assert.equal(editor('|').type('raw.2fa_enabled=true').state, 'raw.2fa_enabled = true|');
+  assert.equal(editor('|').type('status=(401,403)').state, 'status = (401, 403)|');
+
+  // Typing spaces manually around operators does not produce duplicate spaces.
+  assert.equal(editor('|').type('status = 404').state, 'status = 404|');
+  assert.equal(editor('|').type('status >= 500').state, 'status >= 500|');
+  assert.equal(editor('|').type('host_name =~ "web.*"').state, 'host_name =~ "web.*"|');
+  assert.equal(editor('|').type('host_name : "john*"').state, 'host_name : "john*"|');
+
+  // Picking a field and then typing the operator and value directly.
+  assert.equal(editor('|').pick('status').type('=404').state, 'status = 404|');
+  assert.equal(editor('|').pick('status').type('>=500').state, 'status >= 500|');
+  assert.equal(editor('|').pick('host_name').type('=~"web.*"').state, 'host_name =~ "web.*"|');
+
+  // Combining with NOT / AND / OR.
+  const combined = editor('|').type('status=401 AND host_name:"john*"');
+  assert.equal(combined.state, '(status = 401) AND (host_name : "john*"|)');
+  valid(combined.text);
+  const negated = editor('|').type('not src:"10.0.0.0/8"');
+  assert.equal(negated.state, '(NOT src : "10.0.0.0/8"|)');
+  valid(negated.text);
+  assert.equal(editor('status=401 AND|').type(' ').state, '(status = 401) AND (|)');
+  assert.equal(editor('status=401 |').pick('AND').state, '(status = 401) AND (|)');
+
+  // Picking value suggestions when spaces around operator or comma are missing.
+  assert.equal(editor('is_blocked=|').pick('true').state, 'is_blocked = true |');
+  assert.equal(editor('is_blocked =|').pick('true').state, 'is_blocked = true |');
+  assert.equal(editor('is_blocked= |').pick('true').state, 'is_blocked = true |');
+  assert.equal(editor('is_blocked=t|').pick('true').state, 'is_blocked = true |');
+  assert.equal(editor('is_blocked=(t|').pick('true').state, 'is_blocked = (true |');
+  assert.equal(editor('is_blocked=(true,f|').pick('false').state, 'is_blocked = (true, false |');
+
+  // Value entry, comma (addValue), and Enter (finishValue) normalize missing operator spaces.
+  assert.equal(editor('status=|').type('404').state, 'status = 404|');
+  assert.equal(editor('status =|').type('404').state, 'status = 404|');
+  assert.equal(editor('status= |').type('404').state, 'status = 404|');
+  assert.equal(editor('host_name=|').type('"john"').state, 'host_name = "john"|');
+  assert.equal(editor('status=|').type('(401, 403)').state, 'status = (401, 403)|');
+  assert.equal(editor('status>|').type('=500').state, 'status >= 500|');
+  assert.equal(editor('host_name=|').type('~"web.*"').state, 'host_name =~ "web.*"|');
+  assert.equal(editor('status=401|').type(',403').enter().state, 'status = (401, 403) |');
+  assert.equal(editor('status=401|').enter().state, 'status = 401 |');
+  assert.equal(editor('host_name="john"|').enter().state, 'host_name = "john" |');
+  assert.equal(editor('host_name:"john*|').enter().state, 'host_name : "john*" |');
+  assert.equal(editor('(status=404|)').enter().state, '(status = 404) |');
+  assert.deepEqual(cql.typeChar('status=', 7, FIELDS, ' '), { text: 'status = ', caret: 9 });
+  assert.deepEqual(cql.typeChar('status = ', 9, FIELDS, ' '), { text: 'status = ', caret: 9 });
+
+  // Characters inside quotes or non-field contexts are left untouched.
+  assert.equal(editor('src = "|"').type('2001:db8::1').state, 'src = "2001:db8::1|"');
+  assert.equal(editor('uri_query = "|"').type('a=1&b>=2').state, 'uri_query = "a=1&b>=2|"');
+  assert.equal(AC.typeChar('', 0, FIELDS, '='), null);
+  assert.equal(AC.typeChar('raw.', 4, FIELDS, '='), null);
+  assert.equal(AC.typeChar('123', 3, FIELDS, '='), null);
+  assert.equal(AC.typeChar('NOT', 3, FIELDS, '='), null);
+  assert.equal(AC.typeChar('ho' + 'st', 2, FIELDS, '='), null);
+});

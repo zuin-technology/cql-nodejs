@@ -49,6 +49,34 @@ test('parse(format(tree)) is the same tree as parse(stringify(tree))', () => {
   }
 });
 
+test('format ensures single spaces between field, operator, and values', () => {
+  const f = (q, o) => cql.format(cql.parse(q), o);
+  assert.equal(f('host_name="john"'), 'host_name = "john"');
+  assert.equal(f('host_name:"john*"'), 'host_name : "john*"');
+  assert.equal(f('host_name=~"web[0-9]+"'), 'host_name =~ "web[0-9]+"');
+  assert.equal(f('status=404'), 'status = 404');
+  assert.equal(f('status>400'), 'status > 400');
+  assert.equal(f('bytes_in>=100'), 'bytes_in >= 100');
+  assert.equal(f('bytes_in<500'), 'bytes_in < 500');
+  assert.equal(f('bytes_in<=500'), 'bytes_in <= 500');
+  assert.equal(f('status=(401,403,404)'), 'status = (401, 403, 404)');
+  assert.equal(f('host_name=("john","jane")'), 'host_name = ("john", "jane")');
+  assert.equal(f('raw.Custom_Field="abc"'), 'raw.Custom_Field = "abc"');
+  assert.equal(f('(NOT host_name="john")'), '(NOT host_name = "john")');
+  assert.equal(
+    f('(bytes_in>=100)AND(host_name=~"web[0-9]+")'),
+    '(bytes_in >= 100) AND\n(host_name =~ "web[0-9]+")',
+  );
+  assert.equal(
+    f('((a=1)OR(b:"x*"))AND(NOT c<=2)'),
+    '(\n\t(a = 1) OR\n\t(b : "x*")\n) AND\n(NOT c <= 2)',
+  );
+  assert.equal(f('host_name   =   "john"'), 'host_name = "john"');
+  assert.equal(f('x_forwarded_for   EXISTS'), 'x_forwarded_for EXISTS');
+  const c = new cql.CqlCompiler({ host_name: 'string', status: 'number' });
+  assert.equal(c.format('(host_name="john")AND(status=(401,403))'), '(host_name = "john") AND\n(status = (401, 403))');
+});
+
 test('bad arguments and the compiler method', () => {
   const tree = cql.parse('a = 1');
   assert.throws(() => cql.format(tree, { indent: 'x' }), TypeError);

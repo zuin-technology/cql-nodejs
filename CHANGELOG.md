@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Autocomplete (`typeChar`, `applySuggestion`, `finishValue`) now ensures spaces between `field`, `operator`, and `values` (including typed operators `=`, `:`, `>`, `>=`, `<`, `<=`, `=~` without inserting duplicate spaces).
+
 ## [0.2.0] - 2026-12-22
 
 ### Added
