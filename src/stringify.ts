@@ -82,10 +82,10 @@ export interface FormatOptions {
  *   ((host_name = "john") OR (host_name = "jane")) AND (status = 404)
  *   →
  *   (
- *   	(host_name = "john") OR
- *   	(host_name = "jane")
+ *   	( host_name = "john" ) OR
+ *   	( host_name = "jane" )
  *   ) AND
- *   (status = 404)
+ *   ( status = 404 )
  *
  * @throws TypeError when indent is not a string of spaces and tabs
  */
@@ -127,7 +127,7 @@ function lines(node: Node, pad: string, unit: string): string {
 function member(node: Node, pad: string, unit: string): string {
   if (node.type === 'not') return negation(node.item, pad, unit);
   if (node.type === 'and' || node.type === 'or') return group(node, pad, unit);
-  return `(${stringify(node)})`;
+  return `( ${stringify(node)} )`;
 }
 
 function group(node: Node, pad: string, unit: string): string {
@@ -136,5 +136,7 @@ function group(node: Node, pad: string, unit: string): string {
 }
 
 function negation(item: Node, pad: string, unit: string): string {
-  return item.type === 'and' || item.type === 'or' ? `(NOT ${group(item, pad, unit)})` : `(NOT ${stringify(item)})`;
+  if (item.type === 'and' || item.type === 'or') return `( NOT ${group(item, pad, unit)} )`;
+  if (item.type === 'not') return `( NOT ${negation(item.item, pad, unit)} )`;
+  return `( NOT ${stringify(item)} )`;
 }

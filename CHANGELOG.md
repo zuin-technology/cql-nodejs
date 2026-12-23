@@ -7,9 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
+### Changed
 
-- Autocomplete (`typeChar`, `applySuggestion`, `finishValue`) now ensures spaces between `field`, `operator`, and `values` across the entire query (including typed operators `=`, `:`, `>`, `>=`, `<`, `<=`, `=~` without inserting duplicate spaces, and value-list commas).
+- `format()` and autocomplete (`typeChar`, `applySuggestion`, `finishValue`) now ensure spaces between `field`, `operator`, and `values` as well as inside condition parentheses (`( host_name = "john" )`, `( NOT host_name = "john" )`) across the entire query, while keeping `stringify()` and multi-value list parentheses (`status = (401, 403)`) unchanged.
 
 ## [0.2.0] - 2026-12-22
 

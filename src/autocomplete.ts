@@ -430,7 +430,7 @@ function planLogic(text: string, start: number, end: number): LogicPlan {
 
 function wrapGroup(chunk: string): string {
   const closed = chunk[0] === '(' && findClose(maskQuotes(chunk).masked, 1) === chunk.length - 1;
-  return closed ? chunk : `(${chunk})`;
+  return closed ? chunk : `( ${chunk} )`;
 }
 
 // ---- options ----
@@ -588,15 +588,29 @@ const OP_START_CHARS = new Set(['=', ':', '>', '<']);
 const FIELD_BEFORE_OP = /(?:^|[^\w.@])([A-Za-z_@][\w.@]*)$/;
 const RESERVED_WORD = /^(AND|OR|NOT|EXISTS|true|false)$/i;
 
+/** Whether `s` (already emitted text outside quotes) ends with an operator, meaning a following `(` opens a value list. */
+function endsWithOperator(s: string): boolean {
+  let j = s.length - 1;
+  while (j >= 0 && /\s/.test(s[j])) j--;
+  const ch = s[j];
+  return ch === '=' || ch === ':' || ch === '<' || ch === '>' || (ch === '~' && s[j - 1] === '=');
+}
+
 /**
- * Ensure a single space before and after every operator (`=`, `:`, `=~`, `>`, `>=`, `<`, `<=`)
- * and after every value-list comma outside double quotes, keeping `caret` on the same logical spot.
+ * Ensure a single space:
+ * - before and after every operator (`=`, `:`, `=~`, `>`, `>=`, `<`, `<=`)
+ * - after every value-list comma
+ * - inside condition parentheses (`( host_name = "john" )`, `( NOT host_name = "john" )`),
+ *   leaving value-list parentheses (`status = (401, 403)`) untouched
+ * outside double quotes, keeping `caret` on the same logical spot.
  */
-function normalizeOperatorSpaces(text: string, caret: number): { text: string; caret: number; changed: boolean } {
+function normalizeSpacing(text: string, caret: number): { text: string; caret: number; changed: boolean } {
   let out = '';
   let nextCaret = caret;
   let changed = false;
   let inQuote = false;
+  const parens: Array<'value' | 'not' | 'group'> = [];
+  let lastClosed: 'value' | 'not' | 'group' | null = null;
   let i = 0;
 
   while (i < text.length) {
@@ -614,10 +628,48 @@ function normalizeOperatorSpaces(text: string, caret: number): { text: string; c
     }
     if (ch === '"') {
       inQuote = true;
+      lastClosed = null;
       out += ch;
       i++;
       continue;
     }
+
+    if (ch === '(') {
+      const kind: 'value' | 'not' | 'group' = endsWithOperator(out)
+        ? 'value'
+        : (/^\s*NOT(?![\w.@])/i.test(text.slice(i + 1)) ? 'not' : 'group');
+      parens.push(kind);
+      lastClosed = null;
+      out += '(';
+      const after = i + 1;
+      if (kind !== 'value' && after < text.length && !/[\s()]/.test(text[after])) {
+        out += ' ';
+        changed = true;
+        if (after <= caret) nextCaret++;
+      }
+      i = after;
+      continue;
+    }
+
+    if (ch === ')') {
+      const kind = parens.pop();
+      const prevOut = out[out.length - 1];
+      if (kind === 'not' && prevOut && !/[\s(]/.test(prevOut)) {
+        out += ' ';
+        changed = true;
+        if (i < caret) nextCaret++;
+      } else if (kind === 'group' && prevOut && !/[\s(]/.test(prevOut) && (prevOut !== ')' || lastClosed === 'value')) {
+        out += ' ';
+        changed = true;
+        if (i < caret) nextCaret++;
+      }
+      out += ')';
+      lastClosed = kind ?? null;
+      i++;
+      continue;
+    }
+
+    lastClosed = null;
 
     if (ch === ',') {
       out += ',';
@@ -673,7 +725,7 @@ function normalizeOperatorSpaces(text: string, caret: number): { text: string; c
 }
 
 function finalizeEdit(edit: TextEdit): TextEdit {
-  const norm = normalizeOperatorSpaces(edit.text, edit.caret);
+  const norm = normalizeSpacing(edit.text, edit.caret);
   return { text: norm.text, caret: norm.caret };
 }
 
@@ -688,12 +740,13 @@ function applyNot(text: string, caret: number, ctx: Context): TextEdit {
   const head = text.slice(0, ctx.segmentStart);
   const raw = text.slice(ctx.segmentStart, ctx.keywordStart);
   const condition = raw && !/\s$/.test(raw) ? `${raw} ` : raw;
-  // Already the first thing in a group: (a  ->  (NOT a
+  // Already the first thing in a group: ( a  ->  ( NOT a
   if (/\(\s*$/.test(head)) {
-    const open = `${head}NOT ${condition}`;
+    const prefix = head.endsWith('(') ? `${head} ` : head;
+    const open = `${prefix}NOT ${condition}`;
     return { text: open + text.slice(caret), caret: open.length };
   }
-  const open = `${head}(NOT ${condition}`;
+  const open = `${head}( NOT ${condition}`;
   return { text: `${open})${text.slice(caret)}`, caret: open.length };
 }
 
@@ -703,14 +756,14 @@ function applyLogic(text: string, caret: number, ctx: Context, option: SuggestOp
   const operand = wrapGroup(t.slice(plan.operandStart, plan.position).trim());
   const tail = t.slice(plan.position);
   let head: string;
-  let close = ')';
+  let close = ' )';
   if (option.mode === 'all') {
-    head = `${t.slice(0, plan.levelStart)}(${t.slice(plan.levelStart, plan.operandStart)}${operand}) ${option.value} (`;
+    head = `${t.slice(0, plan.levelStart)}(${t.slice(plan.levelStart, plan.operandStart)}${operand}) ${option.value} ( `;
   } else if (option.mode === 'last') {
-    head = `${t.slice(0, plan.operandStart)}(${operand} ${option.value} (`;
-    close = '))';
+    head = `${t.slice(0, plan.operandStart)}(${operand} ${option.value} ( `;
+    close = ' ))';
   } else {
-    head = `${t.slice(0, plan.operandStart)}${operand} ${option.value} (`;
+    head = `${t.slice(0, plan.operandStart)}${operand} ${option.value} ( `;
   }
   return { text: head + close + tail, caret: head.length };
 }
@@ -718,7 +771,7 @@ function applyLogic(text: string, caret: number, ctx: Context, option: SuggestOp
 /**
  * Insert an option that `suggest` returned for the same text and caret.
  * Picking AND/OR adds the parentheses CQL needs: `host_name = "a"` + AND
- * gives `(host_name = "a") AND (|)`. Picking NOT gives `(NOT field |)`.
+ * gives `( host_name = "a" ) AND ( | )`. Picking NOT gives `( NOT field |)`.
  * A string or IP operator adds `""` with the caret inside.
  *
  * @throws TypeError for a bad field list, a non-string text or a caret outside it
@@ -728,34 +781,34 @@ export function applySuggestion(
 ): TextEdit {
   assertArgs(text, caret);
   const env = makeEnv(fields, options);
-  const norm = normalizeOperatorSpaces(text, caret);
+  const norm = normalizeSpacing(text, caret);
   text = norm.text;
   caret = norm.caret;
   const ctx = getContext(text, caret, env);
   switch (option.kind) {
     case 'logic':
-      return applyLogic(text, caret, ctx, option);
+      return finalizeEdit(applyLogic(text, caret, ctx, option));
     case 'operator': {
-      if (option.value === 'NOT') return applyNot(text, caret, ctx);
+      if (option.value === 'NOT') return finalizeEdit(applyNot(text, caret, ctx));
       const lead = ctx.keywordStart > 0 && !/[\s(]/.test(text[ctx.keywordStart - 1]) ? ' ' : '';
-      if (option.value === 'EXISTS') return replaceKeyword(text, caret, ctx, `${lead}EXISTS `);
-      if (isQuoted(ctx.field, option.value)) return replaceKeyword(text, caret, ctx, `${lead}${option.value} ""`, -1);
-      return replaceKeyword(text, caret, ctx, `${lead}${option.value} `);
+      if (option.value === 'EXISTS') return finalizeEdit(replaceKeyword(text, caret, ctx, `${lead}EXISTS `));
+      if (isQuoted(ctx.field, option.value)) return finalizeEdit(replaceKeyword(text, caret, ctx, `${lead}${option.value} ""`, -1));
+      return finalizeEdit(replaceKeyword(text, caret, ctx, `${lead}${option.value} `));
     }
     case 'field': {
       // "raw." keeps the caret in the name so the rest can be typed.
       const value = option.value === 'raw.' ? option.value : `${option.value} `;
       const head = text.slice(0, ctx.segmentStart);
-      // NOT st|  or  (a = 1) AND st|  (typed without autocomplete): the condition needs its parentheses.
+      // NOT st|  or  ( a = 1 ) AND st|  (typed without autocomplete): the condition needs its parentheses.
       if (!/\(\s*$/.test(head) && (ctx.not || /(^|[\s)])(AND|OR)\s+$/i.test(head))) {
-        const open = `${head}(${ctx.not ? 'NOT ' : ''}${value}`;
-        return { text: `${open})${text.slice(caret)}`, caret: open.length };
+        const open = `${head}( ${ctx.not ? 'NOT ' : ''}${value}`;
+        return finalizeEdit({ text: `${open})${text.slice(caret)}`, caret: open.length });
       }
-      return replaceKeyword(text, caret, ctx, value);
+      return finalizeEdit(replaceKeyword(text, caret, ctx, value));
     }
     default: {
       const lead = ctx.keywordStart > ctx.valueStart && text[ctx.keywordStart - 1] === ',' ? ' ' : '';
-      return replaceKeyword(text, caret, ctx, `${lead}${option.value} `);
+      return finalizeEdit(replaceKeyword(text, caret, ctx, `${lead}${option.value} `));
     }
   }
 }
@@ -770,7 +823,7 @@ export function applySuggestion(
 export function finishValue(text: string, caret: number, fields: Fields, options?: SuggestOptions | null): TextEdit | null {
   assertArgs(text, caret);
   const env = makeEnv(fields, options);
-  const norm = normalizeOperatorSpaces(text, caret);
+  const norm = normalizeSpacing(text, caret);
   text = norm.text;
   caret = norm.caret;
   const ctx = getContext(text, caret, env);
@@ -824,7 +877,14 @@ export function finishValue(text: string, caret: number, fields: Fields, options
     }
   }
   const groupClose = skipSpaces(text, pos);
-  if (text[groupClose] === ')' && /\(\s*$/.test(text.slice(0, ctx.segmentStart))) pos = groupClose + 1;
+  if (text[groupClose] === ')' && /\(\s*$/.test(text.slice(0, ctx.segmentStart))) {
+    if (groupClose === pos) {
+      text = `${text.slice(0, pos)} ${text.slice(pos)}`;
+      pos = groupClose + 2;
+    } else {
+      pos = groupClose + 1;
+    }
+  }
   const head = `${text.slice(0, pos)} `;
   return { text: head + text.slice(pos).replace(/^ /, ''), caret: head.length };
 }
@@ -865,13 +925,14 @@ function addValue(text: string, caret: number, ctx: Context): TextEdit | null {
 function closeGroup(text: string, caret: number): TextEdit | null {
   const masked = maskQuotes(text).masked;
   const balanced = masked.split('(').length <= masked.split(')').length;
-  if (text[caret] !== ')') return null;
-  const after = skipSpaces(text, caret + 1);
-  if (isLogicGroupEnd(text, caret) && (!balanced || text[after] === ')')) {
+  const closeAt = skipSpaces(text, caret);
+  if (text[closeAt] !== ')') return null;
+  const after = skipSpaces(text, closeAt + 1);
+  if (isLogicGroupEnd(text, closeAt) && (!balanced || text[after] === ')')) {
     if (text[after] === ')' && balanced) return { text, caret: after + 1 };
-    return { text: `${text.slice(0, caret + 1)})${text.slice(caret + 1)}`, caret: caret + 2 };
+    return { text: `${text.slice(0, closeAt + 1)})${text.slice(closeAt + 1)}`, caret: closeAt + 2 };
   }
-  return balanced ? { text, caret: caret + 1 } : null;
+  return balanced ? { text, caret: closeAt + 1 } : null;
 }
 
 /** The caret ends a group of one condition that follows AND / OR: (a = 1) OR (b = 2|). */
@@ -892,10 +953,11 @@ function typedKeyword(text: string, caret: number, ctx: Context): TextEdit | nul
   if (ctx.step === 'field' && word === 'NOT' && !ctx.not && /^\s*(\)|$)/.test(text.slice(caret))) {
     const head = text.slice(0, ctx.keywordStart);
     if (/\(\s*$/.test(head)) {
-      const open = `${head}NOT `;
+      const prefix = head.endsWith('(') ? `${head} ` : head;
+      const open = `${prefix}NOT `;
       return { text: open + text.slice(caret), caret: open.length };
     }
-    const open = `${head}(NOT `;
+    const open = `${head}( NOT `;
     return { text: `${open})${text.slice(caret)}`, caret: open.length };
   }
   return null;
@@ -936,15 +998,18 @@ function typeOperator(text: string, caret: number, ctx: Context, ch: string): Te
  * text the AND / OR group's ( becomes the user's and its ) goes, so the user's own parentheses come out as
  * typed: (a = 1) AND ((b = 2) OR (c = 3)). Elsewhere the ( is paired, so the parentheses stay balanced.
  */
-function openGroup(text: string, caret: number): TextEdit | null {
+function openGroup(text: string, caret: number, closeAt: number): TextEdit | null {
   const masked = maskQuotes(text.slice(0, caret)).masked;
   const open = /\((\s*NOT\s+)?\s*$/i.exec(masked);
   if (!open || isValueParen(masked, open.index)) return null;
-  const rest = text.slice(caret + 1);
+  const rest = text.slice(closeAt + 1);
   if (!open[1] && /(^|[\s)])(AND|OR)\s*$/i.test(masked.slice(0, open.index)) && !rest.trim()) {
-    return { text: text.slice(0, caret) + rest, caret };
+    const pos = open.index + 1;
+    return { text: text.slice(0, pos) + rest, caret: pos };
   }
-  return { text: `${text.slice(0, caret)}()${text.slice(caret)}`, caret: caret + 1 };
+  const before = open[1] ? text.slice(0, caret) : text.slice(0, caret).replace(/\(\s+$/, '(');
+  const trail = open[1] ? ' ' : '';
+  return { text: `${before}()${trail}${text.slice(closeAt)}`, caret: before.length + 1 };
 }
 
 function inOpenList(text: string, caret: number, ctx: Context): boolean {
@@ -1006,8 +1071,9 @@ export function typeChar(
       }
       break;
     case '(': {
-      if (!ctx.inQuote && next === ')') {
-        const edit = openGroup(text, caret);
+      const closeAt = skipSpaces(text, caret);
+      if (!ctx.inQuote && text[closeAt] === ')') {
+        const edit = openGroup(text, caret, closeAt);
         if (edit) return finalizeEdit(edit);
       }
       // In the empty "" that picking = or : inserted, ( starts a value list. In =~ it is a Regex group.
@@ -1040,7 +1106,13 @@ export function typeChar(
       break;
     }
   }
-  const norm = normalizeOperatorSpaces(text, caret);
+  if (atWordEnd(text, caret)) {
+    const inserted = `${text.slice(0, caret)}${ch}${text.slice(caret)}`;
+    const norm = normalizeSpacing(inserted, caret + 1);
+    if (!norm.changed) return null;
+    return { text: norm.text, caret: norm.caret };
+  }
+  const norm = normalizeSpacing(text, caret);
   if (!norm.changed) return null;
   return { text: `${norm.text.slice(0, norm.caret)}${ch}${norm.text.slice(norm.caret)}`, caret: norm.caret + 1 };
 }
