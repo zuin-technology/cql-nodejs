@@ -556,3 +556,67 @@ test('autocomplete inserts spaces between field, operator, and values', () => {
   assert.equal(AC.typeChar('NOT', 3, FIELDS, '='), null);
   assert.equal(AC.typeChar('ho' + 'st', 2, FIELDS, '='), null);
 });
+
+test('autocomplete normalizes missing operator and comma spaces across the entire query', () => {
+  // Picking field / operator / value / logic normalizes earlier and later conditions too.
+  assert.equal(
+    editor('(status=401) AND (hos|)').pick('host_name').state,
+    '(status = 401) AND (host_name |)',
+  );
+  assert.equal(
+    editor('(status=401) AND (host_name |)').pick(':').state,
+    '(status = 401) AND (host_name : "|")',
+  );
+  assert.equal(
+    editor('(status=401) AND (is_blocked=|)').pick('true').state,
+    '(status = 401) AND (is_blocked = true |)',
+  );
+  assert.equal(
+    editor('(status=401) AND (host_name="john") |').pick('AND').state,
+    '(status = 401) AND (host_name = "john") AND (|)',
+  );
+  assert.equal(
+    editor('((a=1) OR (b:"x*")) |').pick('AND').state,
+    '((a = 1) OR (b : "x*")) AND (|)',
+  );
+
+  // finishValue (Enter) normalizes the entire query, before and after the caret.
+  assert.equal(
+    editor('(status=401) AND (host_name="john"|)').enter().state,
+    '(status = 401) AND (host_name = "john") |',
+  );
+  assert.equal(
+    editor('(status=401|) AND (host_name="john") AND (bytes_in>=100)').enter().state,
+    '(status = 401) |AND (host_name = "john") AND (bytes_in >= 100)',
+  );
+  assert.equal(
+    editor('(status=(401,403)) AND (host_name=("a","b"|))').enter().state,
+    '(status = (401, 403)) AND (host_name = ("a", "b")) |',
+  );
+
+  // typeChar normalizes the entire query (operators, commas, space, values), skipping quoted strings.
+  assert.equal(
+    editor('(status=401) AND (host_name|)').type(':').state,
+    '(status = 401) AND (host_name : |)',
+  );
+  assert.equal(
+    editor('(status=401) AND (bytes_in>|)').type('=100').state,
+    '(status = 401) AND (bytes_in >= 100|)',
+  );
+  assert.equal(
+    editor('(status=401) AND (status=403|)').type(',404').state,
+    '(status = 401) AND (status = (403, 404|))',
+  );
+  assert.equal(
+    editor('(status=401) AND (host_name="a=1,b:2")|').type(' ').state,
+    '(status = 401) AND (host_name = "a=1,b:2") |',
+  );
+  assert.equal(
+    editor('(status=401) AND (status=40|)').type('4').state,
+    '(status = 401) AND (status = 404|)',
+  );
+  assert.equal(
+    editor('(status=401) AND (host_name="a=1") AND (status=| )').type(' ').state,
+    '(status = 401) AND (host_name = "a=1") AND (status = |)',
+  );
+});

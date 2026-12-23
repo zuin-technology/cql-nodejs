@@ -508,35 +508,90 @@ function suggest(text, caret, fields, options) {
 }
 // ---- edits ----
 const OP_START_CHARS = new Set(['=', ':', '>', '<']);
-/** Whether the current condition is missing whitespace before or after its operator. */
-function needsOpSpacing(ctx) {
-    return !!ctx.fieldName && !!ctx.operator && ctx.operator !== 'EXISTS' &&
-        (ctx.operatorStart === ctx.fieldEnd || ctx.valueStart === ctx.operatorEnd);
+const FIELD_BEFORE_OP = /(?:^|[^\w.@])([A-Za-z_@][\w.@]*)$/;
+const RESERVED_WORD = /^(AND|OR|NOT|EXISTS|true|false)$/i;
+/**
+ * Ensure a single space before and after every operator (`=`, `:`, `=~`, `>`, `>=`, `<`, `<=`)
+ * and after every value-list comma outside double quotes, keeping `caret` on the same logical spot.
+ */
+function normalizeOperatorSpaces(text, caret) {
+    let out = '';
+    let nextCaret = caret;
+    let changed = false;
+    let inQuote = false;
+    let i = 0;
+    while (i < text.length) {
+        const ch = text[i];
+        if (inQuote) {
+            if (ch === '\\' && i + 1 < text.length) {
+                out += text.slice(i, i + 2);
+                i += 2;
+                continue;
+            }
+            if (ch === '"')
+                inQuote = false;
+            out += ch;
+            i++;
+            continue;
+        }
+        if (ch === '"') {
+            inQuote = true;
+            out += ch;
+            i++;
+            continue;
+        }
+        if (ch === ',') {
+            out += ',';
+            const after = i + 1;
+            if (after < text.length && !/[\s)]/.test(text[after])) {
+                out += ' ';
+                changed = true;
+                if (after <= caret)
+                    nextCaret++;
+            }
+            i = after;
+            continue;
+        }
+        const two = text.slice(i, i + 2);
+        const opLen = two === '=~' || two === '>=' || two === '<=' ? 2
+            : OP_START_CHARS.has(ch) ? 1 : 0;
+        if (opLen > 0) {
+            const opStart = i;
+            const opEnd = i + opLen;
+            const beforeWord = FIELD_BEFORE_OP.exec(text.slice(0, opStart));
+            const hasFieldBefore = !!beforeWord && !beforeWord[1].endsWith('.') && !RESERVED_WORD.test(beforeWord[1]);
+            const isOperator = hasFieldBefore || (opStart > 0 && /\s/.test(text[opStart - 1]));
+            if (hasFieldBefore) {
+                out += ' ';
+                changed = true;
+                if (opStart < caret)
+                    nextCaret++;
+            }
+            out += text.slice(opStart, opEnd);
+            if (isOperator) {
+                const nextCh = text[opEnd];
+                if ((opEnd < text.length && !/\s/.test(nextCh)) || (opEnd === text.length && opEnd === caret)) {
+                    out += ' ';
+                    changed = true;
+                    if (opEnd <= caret)
+                        nextCaret++;
+                }
+                else if (opEnd === caret && nextCh === ' ') {
+                    nextCaret++;
+                    changed = true;
+                }
+            }
+            i = opEnd;
+            continue;
+        }
+        out += ch;
+        i++;
+    }
+    return { text: out, caret: nextCaret, changed };
 }
-/** Insert a single space before and/or after the current condition's operator where missing. */
-function spaceCondition(text, caret, ctx) {
-    if (!needsOpSpacing(ctx))
-        return { text, caret, ctx };
-    const addBefore = ctx.operatorStart === ctx.fieldEnd ? 1 : 0;
-    const addAfter = ctx.valueStart === ctx.operatorEnd ? 1 : 0;
-    const delta = addBefore + addAfter;
-    const afterOp = addAfter ? text.slice(ctx.operatorEnd).replace(/^ /, '') : text.slice(ctx.operatorEnd);
-    const nextText = text.slice(0, ctx.fieldEnd) +
-        (addBefore ? ' ' : '') +
-        text.slice(ctx.fieldEnd, ctx.operatorEnd) +
-        (addAfter ? ' ' : '') +
-        afterOp;
-    return {
-        text: nextText,
-        caret: caret + delta,
-        ctx: {
-            ...ctx,
-            operatorStart: ctx.operatorStart + addBefore,
-            operatorEnd: ctx.operatorEnd + addBefore,
-            valueStart: ctx.valueStart + delta,
-            keywordStart: ctx.keywordStart + delta,
-        },
-    };
+function finalizeEdit(edit) {
+    const norm = normalizeOperatorSpaces(edit.text, edit.caret);
+    return { text: norm.text, caret: norm.caret };
 }
 function replaceKeyword(text, caret, ctx, value, caretOffset = 0) {
     const head = text.slice(0, ctx.keywordStart) + value;
@@ -586,12 +641,14 @@ function applyLogic(text, caret, ctx, option) {
  */
 function applySuggestion(text, caret, fields, option, options) {
     assertArgs(text, caret);
-    const ctx = getContext(text, caret, makeEnv(fields, options));
+    const env = makeEnv(fields, options);
+    const norm = normalizeOperatorSpaces(text, caret);
+    text = norm.text;
+    caret = norm.caret;
+    const ctx = getContext(text, caret, env);
     switch (option.kind) {
-        case 'logic': {
-            const s = spaceCondition(text, caret, ctx);
-            return applyLogic(s.text, s.caret, s.ctx, option);
-        }
+        case 'logic':
+            return applyLogic(text, caret, ctx, option);
         case 'operator': {
             if (option.value === 'NOT')
                 return applyNot(text, caret, ctx);
@@ -614,9 +671,8 @@ function applySuggestion(text, caret, fields, option, options) {
             return replaceKeyword(text, caret, ctx, value);
         }
         default: {
-            const s = spaceCondition(text, caret, ctx);
-            const lead = s.ctx.keywordStart > s.ctx.valueStart && s.text[s.ctx.keywordStart - 1] === ',' ? ' ' : '';
-            return replaceKeyword(s.text, s.caret, s.ctx, `${lead}${option.value} `);
+            const lead = ctx.keywordStart > ctx.valueStart && text[ctx.keywordStart - 1] === ',' ? ' ' : '';
+            return replaceKeyword(text, caret, ctx, `${lead}${option.value} `);
         }
     }
 }
@@ -631,10 +687,13 @@ function finishValue(text, caret, fields, options) {
     var _a;
     var _b;
     assertArgs(text, caret);
-    let ctx = getContext(text, caret, makeEnv(fields, options));
+    const env = makeEnv(fields, options);
+    const norm = normalizeOperatorSpaces(text, caret);
+    text = norm.text;
+    caret = norm.caret;
+    const ctx = getContext(text, caret, env);
     if (ctx.step !== 'value')
         return null;
-    ({ text, caret, ctx } = spaceCondition(text, caret, ctx));
     let inQuote = ctx.inQuote;
     if (inQuote) {
         // Only at the end of the string, and not right after a backslash (the quote would be escaped). A typed
@@ -703,7 +762,6 @@ function addValue(text, caret, ctx) {
     if ((ctx.step !== 'value' && !afterValue) || ctx.inQuote || !MULTI_VALUE.includes(ctx.operator) || !atWordEnd(text, caret)) {
         return null;
     }
-    ({ text, caret, ctx } = spaceCondition(text, caret, ctx));
     const q = isQuoted(ctx.field, ctx.operator) ? '"' : '';
     const value = text.slice(ctx.valueStart, caret).replace(/\s+$/, '');
     if (value[0] === '(') {
@@ -758,10 +816,7 @@ function typedKeyword(text, caret, ctx) {
     const word = ctx.keyword.toUpperCase();
     if (ctx.step === 'next' && (word === 'AND' || word === 'OR')) {
         const option = logicOptions(text, caret, ctx).find((o) => o.value === word);
-        if (!option)
-            return null;
-        const s = spaceCondition(text, caret, ctx);
-        return applyLogic(s.text, s.caret, s.ctx, option);
+        return option ? applyLogic(text, caret, ctx, option) : null;
     }
     if (ctx.step === 'field' && word === 'NOT' && !ctx.not && /^\s*(\)|$)/.test(text.slice(caret))) {
         const head = text.slice(0, ctx.keywordStart);
@@ -791,7 +846,7 @@ function typeOperator(text, caret, ctx, ch) {
     if (!OP_START_CHARS.has(ch) || !atWordEnd(text, caret))
         return null;
     if (ctx.step === 'field' && /^[A-Za-z_@][\w.@]*$/.test(ctx.keyword) &&
-        !ctx.keyword.endsWith('.') && !/^(AND|OR|NOT|EXISTS|true|false)$/i.test(ctx.keyword)) {
+        !ctx.keyword.endsWith('.') && !RESERVED_WORD.test(ctx.keyword)) {
         const head = `${text.slice(0, caret)} ${ch} `;
         const tail = text.slice(caret).replace(/^ /, '');
         return { text: head + tail, caret: head.length };
@@ -803,13 +858,6 @@ function typeOperator(text, caret, ctx, ch) {
         return { text: head + tail, caret: head.length };
     }
     return null;
-}
-/** Insert a value character after an operator that is missing spaces before or after it. */
-function typeValueWithSpacing(text, caret, ctx, ch) {
-    if (ctx.step !== 'value' || ctx.inQuote || ctx.valueStart !== caret || !needsOpSpacing(ctx))
-        return null;
-    const s = spaceCondition(text, caret, ctx);
-    return { text: `${s.text.slice(0, s.caret)}${ch}${s.text.slice(s.caret)}`, caret: s.caret + 1 };
 }
 /** Right after the ( of an empty condition group (not a value list): (|)  or  (NOT |). */
 /**
@@ -843,7 +891,6 @@ function afterEmptyString(text, caret, ctx) {
 function typeIntoEmptyString(text, caret, ctx, ch) {
     if (!afterEmptyString(text, caret, ctx))
         return null;
-    ({ text, caret, ctx } = spaceCondition(text, caret, ctx));
     const head = text.slice(0, caret - 1) + ch;
     return { text: `${head}"${text.slice(caret)}`, caret: head.length };
 }
@@ -856,7 +903,6 @@ function typeIntoEmptyString(text, caret, ctx, ch) {
  * @throws TypeError for a bad field list, a non-string text or a caret outside it
  */
 function typeChar(text, caret, fields, ch, options) {
-    var _a, _b;
     assertArgs(text, caret);
     const env = makeEnv(fields, options);
     if (typeof ch !== 'string' || ch.length !== 1)
@@ -866,58 +912,75 @@ function typeChar(text, caret, fields, ch, options) {
     const next = text[caret];
     const opEdit = typeOperator(text, caret, ctx, ch);
     if (opEdit)
-        return opEdit;
+        return finalizeEdit(opEdit);
     switch (ch) {
-        case ',':
-            return addValue(text, caret, ctx);
+        case ',': {
+            const edit = addValue(text, caret, ctx);
+            if (edit)
+                return finalizeEdit(edit);
+            break;
+        }
         case '"':
             // The closing quote of an empty string the user typed: it is already there.
             if (afterEmptyString(text, caret, ctx))
-                return { text, caret };
+                return finalizeEdit({ text, caret });
             // Move past the closing quote, unless this quote is escaped (\").
-            if (!ctx.inQuote || next !== '"' || maskQuotes(`${before}"`).inQuote) {
-                return typeValueWithSpacing(text, caret, ctx, ch);
+            if (ctx.inQuote && next === '"' && !maskQuotes(`${before}"`).inQuote) {
+                return finalizeEdit({ text, caret: caret + 1 });
             }
-            return { text, caret: caret + 1 };
+            break;
         case ')':
-            return ctx.inQuote ? null : closeGroup(text, caret);
+            if (!ctx.inQuote) {
+                const edit = closeGroup(text, caret);
+                if (edit)
+                    return finalizeEdit(edit);
+            }
+            break;
         case '(': {
             if (!ctx.inQuote && next === ')') {
                 const edit = openGroup(text, caret);
                 if (edit)
-                    return edit;
+                    return finalizeEdit(edit);
             }
             // In the empty "" that picking = or : inserted, ( starts a value list. In =~ it is a Regex group.
             const emptyQuotes = ctx.step === 'value' && ctx.inQuote && next === '"' && text.slice(ctx.valueStart, caret) === '"';
             if (emptyQuotes && (ctx.operator === '=' || ctx.operator === ':')) {
                 const head = `${text.slice(0, ctx.valueStart)}("`;
-                return { text: `${head}")${text.slice(caret + 1)}`, caret: head.length };
+                return finalizeEdit({ text: `${head}")${text.slice(caret + 1)}`, caret: head.length });
             }
-            return (_a = typeIntoEmptyString(text, caret, ctx, ch)) !== null && _a !== void 0 ? _a : typeValueWithSpacing(text, caret, ctx, ch);
+            const into = typeIntoEmptyString(text, caret, ctx, ch);
+            if (into)
+                return finalizeEdit(into);
+            break;
         }
         case ' ': {
             const typed = typedKeyword(text, caret, ctx);
             if (typed)
-                return typed;
+                return finalizeEdit(typed);
             if (ctx.step === 'value' && !ctx.inQuote && ctx.valueStart === caret) {
-                if (ctx.operatorStart === ctx.fieldEnd) {
-                    const s = spaceCondition(text, caret, ctx);
-                    return { text: s.text, caret: s.caret };
+                if (ctx.operatorEnd === caret || (ctx.operatorEnd + 1 === caret && before[caret - 1] === ' ')) {
+                    return finalizeEdit({ text, caret });
                 }
-                if (ctx.operatorEnd + 1 === caret && before[caret - 1] === ' ')
-                    return { text, caret };
             }
-            if (!inOpenList(text, caret, ctx))
-                return null;
-            if (!ctx.inQuote && before.endsWith(', '))
-                return { text, caret };
-            if (ctx.inQuote && before.endsWith(', "') && next === '"')
-                return { text, caret };
-            return null;
+            if (inOpenList(text, caret, ctx)) {
+                if (!ctx.inQuote && before.endsWith(', '))
+                    return finalizeEdit({ text, caret });
+                if (ctx.inQuote && before.endsWith(', "') && next === '"')
+                    return finalizeEdit({ text, caret });
+            }
+            break;
         }
-        default:
-            return (_b = typeIntoEmptyString(text, caret, ctx, ch)) !== null && _b !== void 0 ? _b : typeValueWithSpacing(text, caret, ctx, ch);
+        default: {
+            const into = typeIntoEmptyString(text, caret, ctx, ch);
+            if (into)
+                return finalizeEdit(into);
+            break;
+        }
     }
+    const norm = normalizeOperatorSpaces(text, caret);
+    if (!norm.changed)
+        return null;
+    return { text: `${norm.text.slice(0, norm.caret)}${ch}${norm.text.slice(norm.caret)}`, caret: norm.caret + 1 };
 }
 
 },
