@@ -104,9 +104,9 @@ test('build a query by picking and typing', () => {
   const e = editor('|').type('hos').pick('host_name').pick(':');
   assert.equal(e.state, 'host_name : "|"');
   e.type('john*').enter().pick('AND');
-  assert.equal(e.state, '(host_name : "john*") AND (|)');
+  assert.equal(e.state, '( host_name : "john*" ) AND ( | )');
   e.type('sta').pick('status').pick('>=').type('500').enter();
-  assert.equal(e.state, '(host_name : "john*") AND (status >= 500) |');
+  assert.equal(e.state, '( host_name : "john*" ) AND ( status >= 500 ) |');
   valid(e.text);
 });
 
@@ -114,36 +114,36 @@ test('AND after AND stays flat; OR then offers wrapping all or the last conditio
   const base = () => editor('|').pick('status').pick('=').type('1').enter()
     .pick('AND').pick('status').pick('=').type('2').enter();
   const flat = base().pick('AND').pick('status').pick('=').type('3').enter();
-  assert.equal(flat.text, '(status = 1) AND (status = 2) AND (status = 3) ');
+  assert.equal(flat.text, '( status = 1 ) AND ( status = 2 ) AND ( status = 3 ) ');
   valid(flat.text);
 
   const all = base().pick('OR', '包住前面全部條件').pick('status').pick('=').type('3').enter();
-  assert.equal(all.text, '((status = 1) AND (status = 2)) OR (status = 3) ');
+  assert.equal(all.text, '(( status = 1 ) AND ( status = 2 )) OR ( status = 3 ) ');
   valid(all.text);
 
   // The caret stays inside the new OR group, so another OR joins it.
   const last = base().pick('OR', '只接最後一個條件').pick('status').pick('=').type('3').enter();
-  assert.equal(last.state, '(status = 1) AND ((status = 2) OR (status = 3) |)');
+  assert.equal(last.state, '( status = 1 ) AND (( status = 2 ) OR ( status = 3 ) |)');
   valid(last.text);
   last.pick('OR', '符合其中一個就好').pick('status').pick('=').type('4').enter();
-  assert.equal(last.text, '(status = 1) AND ((status = 2) OR (status = 3) OR (status = 4) )');
+  assert.equal(last.text, '( status = 1 ) AND (( status = 2 ) OR ( status = 3 ) OR ( status = 4 ) )');
   valid(last.text);
 });
 
 test('AND/OR typed inside a one-condition group goes after the group', () => {
-  const e = editor('(host_name = "a" |)').pick('OR');
-  assert.equal(e.state, '(host_name = "a") OR (|)');
+  const e = editor('( host_name = "a" | )').pick('OR');
+  assert.equal(e.state, '( host_name = "a" ) OR ( | )');
 });
 
 test('NOT wraps the condition, or joins a group it already starts', () => {
   const top = editor('|').pick('src').pick('NOT');
-  assert.equal(top.state, '(NOT src |)');
+  assert.equal(top.state, '( NOT src |)');
   top.pick(':').type('10.0.0.0/8').enter();
-  assert.equal(top.state, '(NOT src : "10.0.0.0/8") |');
+  assert.equal(top.state, '( NOT src : "10.0.0.0/8" ) |');
   valid(top.text);
 
-  const inGroup = editor('(status = 1) AND (|)').pick('src').pick('NOT');
-  assert.equal(inGroup.state, '(status = 1) AND (NOT src |)');
+  const inGroup = editor('( status = 1 ) AND ( | )').pick('src').pick('NOT');
+  assert.equal(inGroup.state, '( status = 1 ) AND ( NOT src |)');
   inGroup.pick('=').type('1.1.1.1').enter();
   valid(inGroup.text);
 });
@@ -236,15 +236,15 @@ test('typing the quotes and parentheses yourself gives the same query as relying
   assert.equal(typed('host_name = "a"|', ',"b")'), 'host_name = ("a", "b")');
   assert.equal(typed('status = |', '(401, 403)'), 'status = (401, 403)');
   assert.equal(typed('status = |', '401, 403'), 'status = (401, 403)');
-  // After picking AND the text is (...) AND (|)
-  assert.equal(typed('(status = 1) AND (|)', 'status = 2)'), '(status = 1) AND (status = 2)');
+  // After picking AND the text is ( ... ) AND ( | )
+  assert.equal(typed('( status = 1 ) AND ( | )', 'status = 2)'), '( status = 1 ) AND ( status = 2 )');
   for (const q of ['host_name : ("john*", "jane*")', 'uri_query = ("id=1,2,3", "id=4")', 'status = (401, 403)']) valid(q);
 });
 
 test('typeChar leaves a character alone where it is ordinary text', () => {
   assert.equal(AC.typeChar('host_name = "a\\', 15, FIELDS, '"'), null); // escaped quote
   assert.equal(AC.typeChar('host_name = "a', 14, FIELDS, '"'), null); // no quote to move past
-  assert.equal(AC.typeChar('(a = (1)', 7, FIELDS, ')'), null); // unbalanced: the ) is needed
+  assert.equal(AC.typeChar('( a = (1) ', 10, FIELDS, ')'), null); // unbalanced: the ) is needed
   assert.equal(AC.typeChar('host_name = "x"', 14, FIELDS, '('), null); // not an empty value
   assert.equal(AC.typeChar('status > ""', 10, FIELDS, '('), null); // > takes one value
   assert.equal(AC.typeChar('status = 1 ', 11, FIELDS, ' '), null);
@@ -300,7 +300,7 @@ test('AND/OR inside field names is not logic', () => {
   assert.deepEqual(opts('raw.or = 1 |'), ['AND/plain', 'OR/plain']);
   assert.deepEqual(opts('(raw.and = 1) OR (status = 2) |'), ['AND/all', 'AND/last', 'OR/plain']);
   const e = editor('raw.or = 1 |').pick('AND');
-  assert.equal(e.state, '(raw.or = 1) AND (|)');
+  assert.equal(e.state, '( raw.or = 1 ) AND ( | )');
 });
 
 test('Enter and comma in an unfinished value list', () => {
@@ -398,31 +398,31 @@ test('raw names are offered only as the parser reads them; a time field gets its
 });
 
 test('a space after a typed AND / OR / NOT gives the next condition its parentheses', () => {
-  assert.equal(editor('(status = 1) AND|').type(' ').state, '(status = 1) AND (|)');
-  assert.equal(editor('status = 1 and|').type(' ').state, '(status = 1) AND (|)');
-  assert.equal(editor('(a = 1) AND (b = 2) OR|').type(' ').state, '((a = 1) AND (b = 2)) OR (|)');
-  assert.equal(editor('NOT|').type(' ').state, '(NOT |)');
-  assert.equal(editor('(NOT|').type(' ').state, '(NOT |');
+  assert.equal(editor('( status = 1 ) AND|').type(' ').state, '( status = 1 ) AND ( | )');
+  assert.equal(editor('status = 1 and|').type(' ').state, '( status = 1 ) AND ( | )');
+  assert.equal(editor('( a = 1 ) AND ( b = 2 ) OR|').type(' ').state, '(( a = 1 ) AND ( b = 2 )) OR ( | )');
+  assert.equal(editor('NOT|').type(' ').state, '( NOT |)');
+  assert.equal(editor('( NOT|').type(' ').state, '( NOT |');
   // Not a typed keyword there: the space goes in as usual.
-  assert.equal(editor('(a = 1) AND| (b = 2)').type(' ').state, '(a = 1) AND | (b = 2)');
+  assert.equal(editor('( a = 1 ) AND| ( b = 2 )').type(' ').state, '( a = 1 ) AND | ( b = 2 )');
   assert.equal(editor('host_name = "AND|"').type(' ').state, 'host_name = "AND |"');
   // Typed by hand all the way, the result is valid.
   const e = editor('|').type('status = 1 AND host_name = "a"');
-  assert.equal(e.text, '(status = 1) AND (host_name = "a")');
+  assert.equal(e.text, '( status = 1 ) AND ( host_name = "a" )');
   assert.ok(cql.check(e.text, FIELDS).ok);
 });
 
 test('picking a field after an unparenthesized NOT or AND / OR adds the parentheses', () => {
-  assert.equal(editor('NOT st|').pick('status').state, '(NOT status |)');
-  assert.equal(editor('(status = 1) AND host|').pick('host_name').state, '(status = 1) AND (host_name |)');
-  assert.equal(editor('(NOT st|').pick('status').state, '(NOT status |');
-  assert.equal(editor('(status = 1) AND (host|)').pick('host_name').state, '(status = 1) AND (host_name |)');
+  assert.equal(editor('NOT st|').pick('status').state, '( NOT status |)');
+  assert.equal(editor('( status = 1 ) AND host|').pick('host_name').state, '( status = 1 ) AND ( host_name |)');
+  assert.equal(editor('( NOT st|').pick('status').state, '( NOT status |');
+  assert.equal(editor('( status = 1 ) AND ( host| )').pick('host_name').state, '( status = 1 ) AND ( host_name |)');
 });
 
 test('finishValue: an empty last item with only its opening quote, and a group ) after spaces', () => {
   assert.equal(editor('host_name = ("a", "|').enter().state, 'host_name = "a" |');
   assert.equal(editor('is_blocked = (true, false |)').enter().state, 'is_blocked = (true, false) |');
-  assert.equal(editor('(host_name = "a|" )').enter().state, '(host_name = "a" ) |');
+  assert.equal(editor('(host_name = "a|" )').enter().state, '( host_name = "a" ) |');
 });
 
 test('at most 50 field options, raw. included', () => {
@@ -451,22 +451,22 @@ test('parentheses typed by hand after a typed AND / OR / NOT keep the meaning', 
     assert.ok(cql.check(text, FIELDS).ok, `${keys} => ${text}`);
     assert.equal(meaning(text), meaning(want), `${keys} => ${text}`);
   }
-  // Typed exactly as the canonical form, nothing is added.
-  assert.equal(typed('(status = 1) AND ((status = 2) OR (status = 3))'), '(status = 1) AND ((status = 2) OR (status = 3))');
+  // Typed with inner spaces around condition parentheses, the result keeps the spaced form.
+  assert.equal(typed('(status = 1) AND ((status = 2) OR (status = 3))'), '( status = 1 ) AND (( status = 2 ) OR ( status = 3 ))');
   // Step by step: ( in the group AND put in, at the end, takes that group's place; after NOT and in the middle it is paired.
-  assert.equal(editor('(a = 1) AND (|)').type('(').state, '(a = 1) AND (|');
-  assert.equal(editor('(NOT |)').type('(').state, '(NOT (|))');
-  assert.equal(editor('(NOT ((a = 1) OR (|)))').type('(').state, '(NOT ((a = 1) OR ((|))))');
+  assert.equal(editor('( a = 1 ) AND ( | )').type('(').state, '( a = 1 ) AND (|');
+  assert.equal(editor('( NOT |)').type('(').state, '( NOT (|) )');
+  assert.equal(editor('( NOT (( a = 1 ) OR ( | )) )').type('(').state, '( NOT (( a = 1 ) OR ((|))) )');
   assert.equal(editor('host_name = (|)').type('(').state, 'host_name = ((|)'); // a value list: left alone
   // ) at the end of a group AND / OR put in closes the user's group around it.
-  assert.equal(editor('((a = 1) OR (b = 2|)').type(')').state, '((a = 1) OR (b = 2))|');
-  assert.equal(editor('(NOT ((a = 1) OR (b = 2|)))').type(')').state, '(NOT ((a = 1) OR (b = 2))|)');
-  assert.equal(editor('(a = 1) OR (b = 2|)').type(')').state, '(a = 1) OR (b = 2)|');
+  assert.equal(editor('(( a = 1 ) OR ( b = 2| )').type(')').state, '(( a = 1 ) OR ( b = 2 ))|');
+  assert.equal(editor('( NOT (( a = 1 ) OR ( b = 2| )) )').type(')').state, '( NOT (( a = 1 ) OR ( b = 2 ))| )');
+  assert.equal(editor('( a = 1 ) OR ( b = 2| )').type(')').state, '( a = 1 ) OR ( b = 2 )|');
 });
 
 test('Enter ends a typed string that was never closed, before the ) it ran over', () => {
-  assert.equal(editor('(NOT (status = 1)) AND (src = "10.0.0.1|)').enter().state, '(NOT (status = 1)) AND (src = "10.0.0.1") |');
-  assert.equal(editor('(a = 1) AND (host_name = ("a", "b|))').enter().state, '(a = 1) AND (host_name = ("a", "b")) |');
+  assert.equal(editor('(NOT (status = 1)) AND (src = "10.0.0.1|)').enter().state, '( NOT ( status = 1 ) ) AND ( src = "10.0.0.1" ) |');
+  assert.equal(editor('(a = 1) AND (host_name = ("a", "b|))').enter().state, '( a = 1 ) AND ( host_name = ("a", "b") ) |');
   // More of the string after the caret, or an escaped quote: nothing to do.
   assert.equal(AC.finishValue('host_name = "a)x', 14, FIELDS), null);
   assert.equal(AC.finishValue('host_name = "ab)', 14, FIELDS), null);
@@ -487,5 +487,140 @@ test('non-English text in the field position is a field keyword', () => {
   const field = { kind: 'field', value: 'alert_subject' };
   assert.deepEqual(cql.applySuggestion('威脅名稱', 4, fields, field), { text: 'alert_subject ', caret: 14 });
   assert.deepEqual(cql.applySuggestion('(status = 1) AND (威脅', 20, fields, field),
-    { text: '(status = 1) AND (alert_subject ', caret: 32 });
+    { text: '( status = 1 ) AND ( alert_subject ', caret: 35 });
+});
+
+test('autocomplete inserts spaces between field, operator, and values', () => {
+  // Typing operators without spaces automatically adds spaces around the operator (including >=, <=, =~).
+  assert.equal(editor('|').type('status=404').state, 'status = 404|');
+  assert.equal(editor('|').type('host_name:"john*"').state, 'host_name : "john*"|');
+  assert.equal(editor('|').type('status>400').state, 'status > 400|');
+  assert.equal(editor('|').type('status>=500').state, 'status >= 500|');
+  assert.equal(editor('|').type('status<500').state, 'status < 500|');
+  assert.equal(editor('|').type('status<=500').state, 'status <= 500|');
+  assert.equal(editor('|').type('host_name=~"web.*"').state, 'host_name =~ "web.*"|');
+  assert.equal(editor('|').type('raw.2fa_enabled=true').state, 'raw.2fa_enabled = true|');
+  assert.equal(editor('|').type('status=(401,403)').state, 'status = (401, 403)|');
+
+  // Typing spaces manually around operators does not produce duplicate spaces.
+  assert.equal(editor('|').type('status = 404').state, 'status = 404|');
+  assert.equal(editor('|').type('status >= 500').state, 'status >= 500|');
+  assert.equal(editor('|').type('host_name =~ "web.*"').state, 'host_name =~ "web.*"|');
+  assert.equal(editor('|').type('host_name : "john*"').state, 'host_name : "john*"|');
+
+  // Picking a field and then typing the operator and value directly.
+  assert.equal(editor('|').pick('status').type('=404').state, 'status = 404|');
+  assert.equal(editor('|').pick('status').type('>=500').state, 'status >= 500|');
+  assert.equal(editor('|').pick('host_name').type('=~"web.*"').state, 'host_name =~ "web.*"|');
+
+  // Combining with NOT / AND / OR.
+  const combined = editor('|').type('status=401 AND host_name:"john*"');
+  assert.equal(combined.state, '( status = 401 ) AND ( host_name : "john*"| )');
+  valid(combined.text);
+  const negated = editor('|').type('not src:"10.0.0.0/8"');
+  assert.equal(negated.state, '( NOT src : "10.0.0.0/8"| )');
+  valid(negated.text);
+  assert.equal(editor('status=401 AND|').type(' ').state, '( status = 401 ) AND ( | )');
+  assert.equal(editor('status=401 |').pick('AND').state, '( status = 401 ) AND ( | )');
+
+  // Picking value suggestions when spaces around operator or comma are missing.
+  assert.equal(editor('is_blocked=|').pick('true').state, 'is_blocked = true |');
+  assert.equal(editor('is_blocked =|').pick('true').state, 'is_blocked = true |');
+  assert.equal(editor('is_blocked= |').pick('true').state, 'is_blocked = true |');
+  assert.equal(editor('is_blocked=t|').pick('true').state, 'is_blocked = true |');
+  assert.equal(editor('is_blocked=(t|').pick('true').state, 'is_blocked = (true |');
+  assert.equal(editor('is_blocked=(true,f|').pick('false').state, 'is_blocked = (true, false |');
+
+  // Value entry, comma (addValue), and Enter (finishValue) normalize missing operator spaces.
+  assert.equal(editor('status=|').type('404').state, 'status = 404|');
+  assert.equal(editor('status =|').type('404').state, 'status = 404|');
+  assert.equal(editor('status= |').type('404').state, 'status = 404|');
+  assert.equal(editor('host_name=|').type('"john"').state, 'host_name = "john"|');
+  assert.equal(editor('status=|').type('(401, 403)').state, 'status = (401, 403)|');
+  assert.equal(editor('status>|').type('=500').state, 'status >= 500|');
+  assert.equal(editor('host_name=|').type('~"web.*"').state, 'host_name =~ "web.*"|');
+  assert.equal(editor('status=401|').type(',403').enter().state, 'status = (401, 403) |');
+  assert.equal(editor('status=401|').enter().state, 'status = 401 |');
+  assert.equal(editor('host_name="john"|').enter().state, 'host_name = "john" |');
+  assert.equal(editor('host_name:"john*|').enter().state, 'host_name : "john*" |');
+  assert.equal(editor('(status=404|)').enter().state, '( status = 404 ) |');
+  assert.deepEqual(cql.typeChar('status=', 7, FIELDS, ' '), { text: 'status = ', caret: 9 });
+  assert.deepEqual(cql.typeChar('status = ', 9, FIELDS, ' '), { text: 'status = ', caret: 9 });
+
+  // Characters inside quotes or non-field contexts are left untouched.
+  assert.equal(editor('src = "|"').type('2001:db8::1').state, 'src = "2001:db8::1|"');
+  assert.equal(editor('uri_query = "|"').type('a=1&b>=2').state, 'uri_query = "a=1&b>=2|"');
+  assert.equal(AC.typeChar('', 0, FIELDS, '='), null);
+  assert.equal(AC.typeChar('raw.', 4, FIELDS, '='), null);
+  assert.equal(AC.typeChar('123', 3, FIELDS, '='), null);
+  assert.equal(AC.typeChar('NOT', 3, FIELDS, '='), null);
+  assert.equal(AC.typeChar('ho' + 'st', 2, FIELDS, '='), null);
+});
+
+test('autocomplete normalizes missing operator, paren, and comma spaces across the entire query', () => {
+  // Picking field / operator / value / logic normalizes earlier and later conditions too.
+  assert.equal(
+    editor('(status=401) AND (hos|)').pick('host_name').state,
+    '( status = 401 ) AND ( host_name |)',
+  );
+  assert.equal(
+    editor('(status=401) AND (host_name |)').pick(':').state,
+    '( status = 401 ) AND ( host_name : "|" )',
+  );
+  assert.equal(
+    editor('(status=401) AND (is_blocked=|)').pick('true').state,
+    '( status = 401 ) AND ( is_blocked = true |)',
+  );
+  assert.equal(
+    editor('(status=401) AND (host_name="john") |').pick('AND').state,
+    '( status = 401 ) AND ( host_name = "john" ) AND ( | )',
+  );
+  assert.equal(
+    editor('((a=1) OR (b:"x*")) |').pick('AND').state,
+    '(( a = 1 ) OR ( b : "x*" )) AND ( | )',
+  );
+
+  // finishValue (Enter) normalizes the entire query, before and after the caret.
+  assert.equal(
+    editor('(status=401) AND (host_name="john"|)').enter().state,
+    '( status = 401 ) AND ( host_name = "john" ) |',
+  );
+  assert.equal(
+    editor('(status=401|) AND (host_name="john") AND (bytes_in>=100)').enter().state,
+    '( status = 401 ) |AND ( host_name = "john" ) AND ( bytes_in >= 100 )',
+  );
+  assert.equal(
+    editor('(status=(401,403)) AND (host_name=("a","b"|))').enter().state,
+    '( status = (401, 403) ) AND ( host_name = ("a", "b") ) |',
+  );
+
+  // typeChar normalizes the entire query (operators, condition parens, commas, space, values), skipping quoted strings and value-list parens.
+  assert.equal(
+    editor('(status=401) AND (host_name|)').type(':').state,
+    '( status = 401 ) AND ( host_name : |)',
+  );
+  assert.equal(
+    editor('(status=401) AND (bytes_in>|)').type('=100').state,
+    '( status = 401 ) AND ( bytes_in >= 100| )',
+  );
+  assert.equal(
+    editor('(status=401) AND (status=403|)').type(',404').state,
+    '( status = 401 ) AND ( status = (403, 404|) )',
+  );
+  assert.equal(
+    editor('(status=401) AND (host_name="a=1,b:2")|').type(' ').state,
+    '( status = 401 ) AND ( host_name = "a=1,b:2" ) |',
+  );
+  assert.equal(
+    editor('(status=401) AND (status=40|)').type('4').state,
+    '( status = 401 ) AND ( status = 404| )',
+  );
+  assert.equal(
+    editor('(status=401) AND (host_name="a=1") AND (status=| )').type(' ').state,
+    '( status = 401 ) AND ( host_name = "a=1" ) AND ( status = |)',
+  );
+  assert.equal(
+    editor('|').type('(host_name="john") AND (status=(401,403))').state,
+    '( host_name = "john" ) AND ( status = (401, 403) )|',
+  );
 });
