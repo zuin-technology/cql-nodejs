@@ -473,21 +473,34 @@ test('Enter ends a typed string that was never closed, before the ) it ran over'
   assert.equal(AC.finishValue('host_name = "a\\)', 15, FIELDS), null);
 });
 
-test('non-English text in the field position is a field keyword', () => {
-  const fields = { alert_subject: 'string', status: 'number' };
+test('non-English and mixed text in the field position behaves like English', () => {
+  const fields = { alert_subject: 'string', status: 'number', src: 'ip', http_method: 'string' };
   const a = cql.suggest('威脅名稱', 4, fields);
   assert.deepEqual([a.step, a.keyword, a.replaceStart, a.hints], ['field', '威脅名稱', 0, []]);
   const b = cql.suggest('(status = 1) AND (威脅', 20, fields);
   assert.deepEqual([b.step, b.keyword, b.replaceStart], ['field', '威脅', 18]);
   const c = cql.suggest('NOT 威脅', 6, fields);
   assert.deepEqual([c.step, c.keyword, c.replaceStart], ['field', '威脅', 4]);
-  assert.equal(cql.suggest('alert威脅', 7, fields).step, 'none');
+  const mixed1 = cql.suggest('來源IP', 4, fields);
+  assert.deepEqual([mixed1.step, mixed1.keyword, mixed1.replaceStart, mixed1.hints], ['field', '來源IP', 0, []]);
+  const mixed2 = cql.suggest('HTTP方法', 6, fields);
+  assert.deepEqual([mixed2.step, mixed2.keyword, mixed2.replaceStart, mixed2.hints], ['field', 'HTTP方法', 0, []]);
+  const mixed3 = cql.suggest('alert威脅', 7, fields);
+  assert.deepEqual([mixed3.step, mixed3.keyword, mixed3.replaceStart, mixed3.hints], ['field', 'alert威脅', 0, []]);
   const v = cql.suggest('alert_subject = 威脅', 18, fields);
   assert.deepEqual([v.step, v.keyword], ['value', '威脅']);
   const field = { kind: 'field', value: 'alert_subject' };
   assert.deepEqual(cql.applySuggestion('威脅名稱', 4, fields, field), { text: 'alert_subject ', caret: 14 });
   assert.deepEqual(cql.applySuggestion('(status = 1) AND (威脅', 20, fields, field),
     { text: '( status = 1 ) AND ( alert_subject ', caret: 35 });
+  assert.deepEqual(cql.applySuggestion('( status = 1 ) AND ( 來源IP', 25, fields, { kind: 'field', value: 'src' }),
+    { text: '( status = 1 ) AND ( src ', caret: 25 });
+  // Operator / paren spacing and operator step after non-English field text match English.
+  assert.equal(cql.suggest('主機 ', 3, fields).step, 'operator');
+  assert.equal(cql.suggest('主機 =', 4, fields).step, 'value');
+  assert.equal(editor('(|').type('主機').state, '( 主機|');
+  assert.equal(editor('|').type('主機=1').state, '主機 = 1|');
+  assert.equal(editor('|').type('(來源IP="1.1.1.1")').state, '( 來源IP = "1.1.1.1" )|');
 });
 
 test('autocomplete inserts spaces between field, operator, and values', () => {

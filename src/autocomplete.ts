@@ -110,7 +110,7 @@ interface Env {
 const OPERATOR_PATTERN = '=~|>=|<=|=|:|>|<';
 const OPERATOR_AT_START = new RegExp(`^(${OPERATOR_PATTERN})\\s*`);
 /** AND/OR as a word: not part of a field name such as raw.or or a.and_b. */
-const LOGIC_WORD = /(^|[^\w.@])(AND|OR)(?![\w.@])/gi;
+const LOGIC_WORD = /(^|[^\w.@\p{L}])(AND|OR)(?![\w.@\p{L}])/giu;
 const LOGIC_AT = /(AND|OR)\s/iy;
 const MULTI_VALUE = ['=', ':', '=~'];
 const MAX_FIELDS = 50;
@@ -319,17 +319,17 @@ function parseOperator(before: string, masked: string, ctx: Context, start: numb
   return ctx;
 }
 
-const NON_ASCII_WORD = /^[^\x00-\x7F\s\p{P}\p{S}]+$/u;
+const FIELD_KEYWORD = /^[\w.@\p{L}\u02D9]*$/u;
+const HAS_NON_ASCII = /[^\x00-\x7F]/;
 
 function parseCondition(before: string, masked: string, ctx: Context, env: Env): Context {
   const not = /^NOT\s+/i.exec(before.slice(ctx.segmentStart));
   const offset = ctx.segmentStart + (not ? not[0].length : 0);
   const rest = before.slice(offset);
   const withNot = { ...ctx, not: !!not };
-  if (/^[\w.@]*$/.test(rest)) return { ...withNot, step: 'field', keyword: rest, keywordStart: offset };
-  // Non-English text (e.g. a translated field name) alone in the field position is still a field keyword.
-  if (NON_ASCII_WORD.test(rest)) return { ...withNot, step: 'field', keyword: rest, keywordStart: offset };
-  const name = /^([\w.@]+)(\s+|(?=[=:<>]))/.exec(rest);
+  // Field names and non-English / mixed search keywords (e.g. 威脅名稱, 來源IP, HTTP方法).
+  if (FIELD_KEYWORD.test(rest)) return { ...withNot, step: 'field', keyword: rest, keywordStart: offset };
+  const name = /^([\w.@\p{L}]+)(\s+|(?=[=:<>]))/u.exec(rest);
   if (!name) return withNot;
   const withField = { ...withNot, fieldName: name[1], fieldEnd: offset + name[1].length, ...findField(env, name[1]) };
   return parseOperator(before, masked, withField, offset + name[0].length);
@@ -550,7 +550,7 @@ export function suggest(text: string, caret: number, fields: Fields, options?: S
         }
         else if (!found.field && !choices.some((o) => /^raw\./i.test(o.value))) hints.push(hint('raw_not_allowed'));
       } else if (/^raw\.$/i.test(ctx.keyword)) hints.push(hint('raw_name'));
-      else if (!choices.length && !NON_ASCII_WORD.test(ctx.keyword)) hints.push(hint(findField(env, ctx.keyword).fieldHint === 'unsupported_field' ? 'unsupported_field' : 'no_field'));
+      else if (!choices.length && !HAS_NON_ASCII.test(ctx.keyword)) hints.push(hint(findField(env, ctx.keyword).fieldHint === 'unsupported_field' ? 'unsupported_field' : 'no_field'));
       break;
     case 'operator':
       choices = operatorOptions(ctx);
@@ -585,7 +585,7 @@ export function suggest(text: string, caret: number, fields: Fields, options?: S
 // ---- edits ----
 
 const OP_START_CHARS = new Set(['=', ':', '>', '<']);
-const FIELD_BEFORE_OP = /(?:^|[^\w.@])([A-Za-z_@][\w.@]*)$/;
+const FIELD_BEFORE_OP = /(?:^|[^\w.@\p{L}])([A-Za-z_@\p{L}][\w.@\p{L}]*)$/u;
 const RESERVED_WORD = /^(AND|OR|NOT|EXISTS|true|false)$/i;
 
 /** Whether `s` (already emitted text outside quotes) ends with an operator, meaning a following `(` opens a value list. */
@@ -637,7 +637,7 @@ function normalizeSpacing(text: string, caret: number): { text: string; caret: n
     if (ch === '(') {
       const kind: 'value' | 'not' | 'group' = endsWithOperator(out)
         ? 'value'
-        : (/^\s*NOT(?![\w.@])/i.test(text.slice(i + 1)) ? 'not' : 'group');
+        : (/^\s*NOT(?![\w.@\p{L}])/iu.test(text.slice(i + 1)) ? 'not' : 'group');
       parens.push(kind);
       lastClosed = null;
       out += '(';
@@ -977,7 +977,7 @@ function typeOperator(text: string, caret: number, ctx: Context, ch: string): Te
     }
   }
   if (!OP_START_CHARS.has(ch) || !atWordEnd(text, caret)) return null;
-  if (ctx.step === 'field' && /^[A-Za-z_@][\w.@]*$/.test(ctx.keyword) &&
+  if (ctx.step === 'field' && /^[A-Za-z_@\p{L}][\w.@\p{L}]*$/u.test(ctx.keyword) &&
       !ctx.keyword.endsWith('.') && !RESERVED_WORD.test(ctx.keyword)) {
     const head = `${text.slice(0, caret)} ${ch} `;
     const tail = text.slice(caret).replace(/^ /, '');

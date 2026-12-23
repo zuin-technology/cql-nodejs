@@ -852,6 +852,16 @@
     ac.navigated = false;
     acRender();
   });
+  queryEl.addEventListener('compositionend', function (ev) {
+    if (ac.editing || !acOn.checked || !compiler || !ev.data || queryEl.selectionStart !== queryEl.selectionEnd) return;
+    var pos = queryEl.selectionStart;
+    if (pos < 1) return;
+    var val = queryEl.value;
+    var ch = val[pos - 1];
+    if (/[\uD800-\uDFFF]/.test(ch)) return;
+    var edit = compiler.typeChar(val.slice(0, pos - 1) + val.slice(pos), pos - 1, ch);
+    if (edit) acEdit(edit);
+  });
   queryEl.addEventListener('keydown', acKeydown);
   acEl.addEventListener('mousedown', function (ev) { // keep focus, e.g. on the scrollbar; the form's name box takes clicks
     if (ev.target.tagName !== 'INPUT') ev.preventDefault();
