@@ -79,7 +79,10 @@ test('every error code of the parser and the validator has a case', () => {
   const validation = codes(src('validator.ts'), 'report');
   assert.ok(syntax.size > 20 && validation.size > 5, 'the error codes were not found in src/');
   assert.deepEqual([...syntax].sort(), [...new Set(cases.syntax.invalid.map((c) => c.error.code))].sort());
-  assert.deepEqual([...validation].sort(), [...new Set(cases.validation.invalid.flatMap((c) => c.errors.map((e) => e.code)))].sort());
+  // Validator also re-checks parser rules (e.g. missing_value, multi_value_compare) on hand-built trees;
+  // those codes are already covered in cases.syntax.invalid.
+  const validationOnly = [...validation].filter((c) => !syntax.has(c)).sort();
+  assert.deepEqual(validationOnly, [...new Set(cases.validation.invalid.flatMap((c) => c.errors.map((e) => e.code)))].sort());
 });
 
 test('the package exports the cases and the rules, for other projects to read', () => {
