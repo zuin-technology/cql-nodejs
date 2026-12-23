@@ -62,3 +62,17 @@ test('kinds follow what the parser accepts at each place', () => {
 test('an emoji is one token', () => {
   assert.deepEqual(highlight('x = 😀').map((t) => t.text), ['x', ' ', '=', ' ', '😀']);
 });
+
+test('non-English and mixed field keywords highlight like English fields', () => {
+  assert.deepEqual(kinds('主機名稱'), ['主機名稱:field']);
+  assert.deepEqual(kinds('ㄉㄜ˙'), ['ㄉㄜ˙:field']);
+  assert.deepEqual(kinds('來源IP'), ['來源IP:field']);
+  assert.deepEqual(kinds('HTTP方法'), ['HTTP方法:field']);
+  assert.deepEqual(kinds('( status = 1 ) AND ( 威脅名稱'), [
+    '(:paren', 'status:field', '=:operator', '1:number', '):paren', 'AND:keyword', '(:paren', '威脅名稱:field',
+  ]);
+  assert.deepEqual(kinds('( NOT 來源IP'), ['(:paren', 'NOT:keyword', '來源IP:field']);
+  assert.deepEqual(kinds('host_name = 威脅'), ['host_name:field', '=:operator', '威脅:invalid']);
+  assert.deepEqual(kinds('host_name = "威脅"'), ['host_name:field', '=:operator', '"威脅":string']);
+  assert.deepEqual(kinds('主機-名稱 = "a"'), ['主機-名稱:invalid', '=:operator', '"a":string']);
+});

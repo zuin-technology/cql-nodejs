@@ -29,10 +29,12 @@ export interface HighlightToken {
  * quoted string (possibly unterminated, escapes included) | operator | ( ) | , |
  * word | whitespace | anything else, one code point at a time (u flag: an emoji stays whole).
  */
-const TOKEN = /("(?:\\[\s\S]?|[^"\\])*"?)|(=~|>=|<=|=|:|>|<)|([()])|(,)|([\w.@*-]+)|(\s+)|([\s\S])/gu;
+const TOKEN = /("(?:\\[\s\S]?|[^"\\])*"?)|(=~|>=|<=|=|:|>|<)|([()])|(,)|([\w.@*\p{L}\u02D9-]+)|(\s+)|([\s\S])/gu;
 /** A field name as the parser reads it: name { "." name }, name = [A-Za-z_@][A-Za-z0-9_]*;
  * after raw. a part may start with a digit. */
 const FIELD = /^(raw(\.[A-Za-z0-9_@][A-Za-z0-9_]*)+|[A-Za-z_@][A-Za-z0-9_]*(\.[A-Za-z_@][A-Za-z0-9_]*)*)$/i;
+/** Non-English (e.g. Chinese, Zhuyin, or mixed) field-search text while typing in the field position. */
+const NON_ASCII_FIELD = /^(?=.*[^\x00-\x7F])[\w.@\p{L}\u02D9]+$/u;
 const NUMBER = /^-?\d+(\.\d+)?$/;
 
 /** What may come next: a field (or NOT), an operator (or EXISTS), a value, or AND / OR / ")". */
@@ -87,7 +89,7 @@ export function highlight(text: string): HighlightToken[] {
       const upper = t.toUpperCase();
       if (expect === 'field') {
         if (upper === 'NOT') kind = 'keyword';
-        else if (FIELD.test(t) && !/^(AND|OR|EXISTS|TRUE|FALSE)$/.test(upper)) kind = 'field';
+        else if ((FIELD.test(t) || NON_ASCII_FIELD.test(t)) && !/^(AND|OR|EXISTS|TRUE|FALSE)$/.test(upper)) kind = 'field';
         if (upper !== 'NOT') expect = 'operator';
       } else if (expect === 'operator') {
         if (t === 'EXISTS') kind = 'keyword'; // upper case only
