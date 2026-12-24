@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Export `isRawFieldName(name)` and `RAW_NAME` from the package entry point so UIs can validate `raw.` field names with the exact same rule as `setRawFields` and `parse`.
 - `highlight()` now keeps coloring trailing `AND`/`OR` conditions normally after a bare word (e.g. `威脅 AND msg : "x"`), and `parse()` reports `missing_operator` (with the full-text-search hint when alone) for bare non-ASCII words without an operator, matching English behavior while still reporting `invalid_field` when followed by an operator (e.g. `欄位 = 1`).
 
+### Fixed
+
+- `validate()` now reports `missing_value` for hand-built `compare` nodes with empty `values`, and `multi_value_compare` when `>`, `>=`, `<`, or `<=` has more than one value (#7).
+
 ## [0.2.0] - 2026-12-22
 
 ### Added

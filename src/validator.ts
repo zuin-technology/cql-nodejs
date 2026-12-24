@@ -219,12 +219,13 @@ export function validate(tree: Node, fields: Fields, options?: ValidateOptions |
     suggestions++;
     return chars.slice(0, loc.start - 1).join('') + text + chars.slice(loc.end).join('');
   };
+  const locOf = (loc: Loc | undefined, fallback: Loc): Loc => loc ?? { start: fallback.start ?? 1, end: fallback.end ?? 1 };
   const report = (code: string, loc: Loc, message: string, suggestion?: string): void => {
     errors.push(new CqlError(code, loc.start, loc.end, message, suggestion).toJSON());
   };
 
   function fieldType(node: CompareNode | ExistsNode): SupportedType | 'raw' | null {
-    const loc: Loc = node.fieldLoc ?? node;
+    const loc = locOf(node.fieldLoc, node);
     // raw.* may name fields the system does not list; unless rawFields gives a type,
     // it is unknown, whatever the field list says, so values are checked against
     // the operator only.
@@ -308,7 +309,8 @@ export function validate(tree: Node, fields: Fields, options?: ValidateOptions |
           } else if (!cidrReported.has(node)) {
             // The fix is the operator, so report it once even with several CIDR values.
             cidrReported.add(node);
-            report('cidr_requires_colon', node.opLoc, '= 只接單一 IP，網段要用 :', replace(node.opLoc, ':'));
+            const opLoc = locOf(node.opLoc, node);
+            report('cidr_requires_colon', opLoc, '= 只接單一 IP，網段要用 :', replace(opLoc, ':'));
           }
           return;
         }
@@ -343,6 +345,7 @@ export function validate(tree: Node, fields: Fields, options?: ValidateOptions |
   function checkCompare(node: CompareNode): void {
     const type = fieldType(node);
     if (!type) return;
+    const opLoc = locOf(node.opLoc, node);
     const kind = type === 'raw' ? RAW_RULES[node.op] : RULES[type][node.op];
     if (!kind) {
       // raw. fields allow every operator, so only a typed field gets here.
@@ -351,10 +354,18 @@ export function validate(tree: Node, fields: Fields, options?: ValidateOptions |
       if (node.op === '=~') message = `=~ 不能用在${label}欄位，Regex 只能用在字串欄位`;
       else if (COMPARE_OPS.has(node.op)) message = `大小比較不能用在${label}欄位`;
       else message = `${node.op} 不能用在${label}欄位`;
-      report('operator_not_allowed', node.opLoc, message);
+      report('operator_not_allowed', opLoc, message);
       return;
     }
-    node.values.forEach((v, i) => checkValue(node, kind, v, node.valueLocs[i], type === 'raw'));
+    if (!Array.isArray(node.values) || node.values.length === 0) {
+      report('missing_value', opLoc, '運算子後面少了值');
+      return;
+    }
+    if (COMPARE_OPS.has(node.op) && node.values.length > 1) {
+      report('multi_value_compare', locOf(node.valueLocs?.[1], opLoc), '大小比較不能接多個值');
+      return;
+    }
+    node.values.forEach((v, i) => checkValue(node, kind, v, locOf(node.valueLocs?.[i], opLoc), type === 'raw'));
   }
 
   function walk(node: Node): void {

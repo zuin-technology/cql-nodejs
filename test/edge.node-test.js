@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parse, check, stringify, checkRegex, isIP, isCidr, quote } = require('..');
+const { parse, validate, check, stringify, checkRegex, isIP, isCidr, quote } = require('..');
 
 const FIELDS = {
   host_name: 'string',
@@ -791,4 +791,49 @@ test('numbers that String() writes with an exponent are written out in full, on 
   assert.equal(one(1.2345e21), 'x = 1234500000000000000000');
   assert.equal(one(1e-100), `x = 0.${'0'.repeat(99)}1`); // 100 decimals: the most
   assert.throws(() => one(5e-324), RangeError); // more than 100 decimals
+});
+
+test('validate rejects hand-built compare nodes with empty values or multiple values for comparison ops (#7)', () => {
+  // Empty values on any operator (typed field and raw. field)
+  for (const [field, op] of [
+    ['status', '='], ['status', '>'], ['status', '>='], ['status', '<'], ['status', '<='],
+    ['host_name', '='], ['host_name', ':'], ['host_name', '=~'],
+    ['src', ':'], ['is_blocked', '='], ['raw.port', '>'], ['raw.x', '='],
+  ]) {
+    const errs = validate({ type: 'compare', field, op, values: [] }, FIELDS);
+    assert.equal(errs.length, 1, `${field} ${op} []`);
+    assert.equal(errs[0].code, 'missing_value', `${field} ${op} []`);
+  }
+
+  // Multiple values for comparison operators (> >= < <=) on number, ip, and untyped raw. fields
+  for (const [field, op, values] of [
+    ['status', '>', [400, 500]],
+    ['status', '>=', [400, 500]],
+    ['status', '<', [400, 500]],
+    ['status', '<=', [400, 500]],
+    ['src', '>', ['10.0.0.1', '10.0.0.2']],
+    ['src', '<=', ['10.0.0.1', '10.0.0.2']],
+    ['raw.port', '>', [80, 443]],
+    ['raw.port', '>=', ['10.0.0.1', '10.0.0.2']],
+  ]) {
+    const errs = validate({ type: 'compare', field, op, values }, FIELDS);
+    assert.equal(errs.length, 1, `${field} ${op} multi`);
+    assert.equal(errs[0].code, 'multi_value_compare', `${field} ${op} multi`);
+  }
+
+  // With explicit locations on a hand-built node, error positions come from opLoc / valueLocs[1].
+  const withLocs = validate({
+    type: 'compare', field: 'status', op: '>', values: [400, 500],
+    start: 1, end: 18, fieldLoc: { start: 1, end: 6 }, opLoc: { start: 8, end: 8 },
+    valueLocs: [{ start: 11, end: 13 }, { start: 16, end: 18 }],
+  }, FIELDS);
+  assert.deepEqual(withLocs.map((e) => ({ code: e.code, start: e.start, end: e.end })), [
+    { code: 'multi_value_compare', start: 16, end: 18 },
+  ]);
+
+  // Valid hand-built compare nodes still pass: single value for >, multiple values for = / : / =~.
+  assert.deepEqual(validate({ type: 'compare', field: 'status', op: '>', values: [400] }, FIELDS), []);
+  assert.deepEqual(validate({ type: 'compare', field: 'status', op: '=', values: [401, 403] }, FIELDS), []);
+  assert.deepEqual(validate({ type: 'compare', field: 'host_name', op: ':', values: ['a*', 'b*'] }, FIELDS), []);
+  assert.deepEqual(validate({ type: 'compare', field: 'host_name', op: '=~', values: ['a.*', 'b.*'] }, FIELDS), []);
 });
