@@ -75,4 +75,8 @@ test('non-English and mixed field keywords highlight like English fields', () =>
   assert.deepEqual(kinds('host_name = 威脅'), ['host_name:field', '=:operator', '威脅:invalid']);
   assert.deepEqual(kinds('host_name = "威脅"'), ['host_name:field', '=:operator', '"威脅":string']);
   assert.deepEqual(kinds('主機-名稱 = "a"'), ['主機-名稱:invalid', '=:operator', '"a":string']);
+  // Trailing AND / OR and following conditions keep their normal colors after a bare Chinese or English word.
+  assert.deepEqual(kinds('威脅 AND msg : "x"'), ['威脅:field', 'AND:keyword', 'msg:field', '::operator', '"x":string']);
+  assert.deepEqual(kinds('abc AND msg : "x"'), ['abc:field', 'AND:keyword', 'msg:field', '::operator', '"x":string']);
+  assert.deepEqual(kinds('威脅 OR status >= 500'), ['威脅:field', 'OR:keyword', 'status:field', '>=:operator', '500:number']);
 });

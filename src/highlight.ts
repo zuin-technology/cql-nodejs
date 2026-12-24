@@ -92,8 +92,16 @@ export function highlight(text: string): HighlightToken[] {
         else if ((FIELD.test(t) || NON_ASCII_FIELD.test(t)) && !/^(AND|OR|EXISTS|TRUE|FALSE)$/.test(upper)) kind = 'field';
         if (upper !== 'NOT') expect = 'operator';
       } else if (expect === 'operator') {
-        if (t === 'EXISTS') kind = 'keyword'; // upper case only
-        expect = upper === 'EXISTS' ? 'logic' : 'value';
+        if (t === 'EXISTS') {
+          kind = 'keyword'; // upper case only
+          expect = 'logic';
+        } else if ((upper === 'AND' || upper === 'OR') && !inList) {
+          // Recover when a bare word is followed directly by AND / OR (e.g. `威脅 AND msg : "x"`).
+          kind = 'keyword';
+          expect = 'field';
+        } else {
+          expect = upper === 'EXISTS' ? 'logic' : 'value';
+        }
       } else if (expect === 'value') {
         if (NUMBER.test(t)) kind = 'number';
         else if (t === 'true' || t === 'false') kind = 'boolean';

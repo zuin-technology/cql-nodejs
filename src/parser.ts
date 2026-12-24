@@ -212,8 +212,16 @@ class Parser {
         return this.parseFieldFilter(t);
       case 'bool':
         return this.fail('reserved_word', t.start, t.end, `${t.text} 是保留字，不能當欄位名稱`);
-      case 'bare':
+      case 'bare': {
+        this.lx.next();
+        const text = this.lx.slice(t.start, t.end);
+        const o = this.lx.peek();
+        if (!/[=:<>]/.test(text) && o.type !== 'op' && !isKw(o, 'EXISTS')) {
+          const hint = o.type === 'eof' && this.lx.consumed === 1 ? '；不支援全文搜尋' : '';
+          return this.fail('missing_operator', o.start, o.end, `${text} 後面少運算子（= : =~ > >= < <= EXISTS）${hint}`);
+        }
         return this.fail('invalid_field', t.start, t.end, '欄位名稱只能有英文字母、數字、_，用 . 分段');
+      }
       case 'eof':
         if (this.lx.consumed === 0) this.fail('empty_query', t.start, t.end, '查詢是空的');
         return this.fail('unexpected_end', t.start, t.end, '少了條件');

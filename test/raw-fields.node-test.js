@@ -260,3 +260,21 @@ test('a raw. name part may start with a digit, other fields may not', () => {
   assert.ok(s.options.some((o) => o.value === 'raw.2fa' && o.code === 'raw_field'));
   assert.equal(cql.highlight('raw.2fa = 1')[0].kind, 'field');
 });
+
+test('isRawFieldName and RAW_NAME match what setRawFields accepts, and RAW. prefix normalizes to lowercase', () => {
+  const { isRawFieldName, RAW_NAME, format, stringify } = cql;
+  assert.ok(RAW_NAME instanceof RegExp);
+  for (const ok of ['raw.port', 'RAW.port', 'Raw.Original_Src', 'raw.2fa_enabled', 'raw.a.b', 'raw.@ts', 'raw._x']) {
+    assert.equal(isRawFieldName(ok), true, ok);
+    assert.equal(RAW_NAME.test(ok), true, ok);
+  }
+  for (const bad of ['port', 'raw.', 'raw', 'rawx.a', 'raw.a-b', 'raw.a.', 'raw..a', 'raw.a b', 'raw.中文', '', null, undefined, 123, {}]) {
+    assert.equal(isRawFieldName(bad), false, String(bad));
+  }
+  // Prefix RAW. is normalized to lowercase raw. by setRawFields, parse, stringify, and format (rest keeps case).
+  const compiler = new CqlCompiler(F);
+  compiler.setRawFields({ 'RAW.Original_Src': 'ip' });
+  assert.deepEqual([...compiler.rawFields], [['raw.Original_Src', 'ip']]);
+  assert.equal(stringify(parse('RAW.Original_Src = "1.1.1.1"')), 'raw.Original_Src = "1.1.1.1"');
+  assert.equal(format(parse('RAW.Original_Src = "1.1.1.1"')), 'raw.Original_Src = "1.1.1.1"');
+});

@@ -174,7 +174,7 @@ Carets are 0-based UTF-16 offsets (`selectionStart`).
 - `fieldResolver(fields, { allowRaw, rawFields })`: Returns a function that does what `resolveField` does, for the lists given; see [Building a backend query](#building-a-backend-query).
 - `highlight(cql)`: Returns `{ kind, text }` tokens for coloring.
 - `suggest`, `applySuggestion`, `finishValue`, `typeChar`: As the methods, with `fields` after `caret` and `{ allowRaw, rawFields }` last.
-- `quote(text)`, `checkRegex(regex)`, `isIP(text)`, `isCidr(text)`.
+- `quote(text)`, `checkRegex(regex)`, `isIP(text)`, `isCidr(text)`, `isRawFieldName(name)`, `RAW_NAME`.
 
 ### Building a backend query
 

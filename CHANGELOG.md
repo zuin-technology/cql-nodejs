@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `format()` and autocomplete (`typeChar`, `applySuggestion`, `finishValue`) now ensure spaces between `field`, `operator`, and `values` as well as inside condition parentheses (`( host_name = "john" )`, `( NOT host_name = "john" )`) across the entire query, while keeping `stringify()` and multi-value list parentheses (`status = (401, 403)`) unchanged.
 - `highlight()` and autocomplete now handle non-English and mixed-script field keywords (e.g. `主機名稱`, `來源IP`, `HTTP方法`) consistently with English field names (highlighted as `field` instead of `invalid`, recognized as `step: 'field'`, and auto-spaced around parentheses/operators, including after IME `compositionend` in `index.html`).
+- Export `isRawFieldName(name)` and `RAW_NAME` from the package entry point so UIs can validate `raw.` field names with the exact same rule as `setRawFields` and `parse`.
+- `highlight()` now keeps coloring trailing `AND`/`OR` conditions normally after a bare word (e.g. `威脅 AND msg : "x"`), and `parse()` reports `missing_operator` (with the full-text-search hint when alone) for bare non-ASCII words without an operator, matching English behavior while still reporting `invalid_field` when followed by an operator (e.g. `欄位 = 1`).
 
 ## [0.2.0] - 2026-12-22
 
