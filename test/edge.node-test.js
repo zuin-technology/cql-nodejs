@@ -458,11 +458,17 @@ test('review round 2 fixes', () => {
     assert.equal(e.code, 'unquoted_string', q);
     assert.equal(e.suggestion, undefined, q);
   }
-  // a non-ASCII field name is not a valid field
-  for (const q of ['主機 = "x"', '中文']) {
+  // a non-ASCII word used with an operator is invalid_field; without an operator it is missing_operator (like English)
+  for (const q of ['主機 = "x"', '欄位 EXISTS', '欄位=1']) {
     const e = parseError(q);
     assert.deepEqual([e.code, e.suggestion], ['invalid_field', undefined], q);
   }
+  const lone = parseError('威脅');
+  assert.deepEqual([lone.code, lone.start, lone.end, lone.suggestion], ['missing_operator', 3, 3, undefined]);
+  assert.match(lone.message, /不支援全文搜尋/);
+  const withAnd = parseError('威脅 AND msg : "x"');
+  assert.deepEqual([withAnd.code, withAnd.start, withAnd.end, withAnd.suggestion], ['missing_operator', 4, 6, undefined]);
+  assert.equal(parseError('(威脅)').code, 'missing_operator');
 });
 
 test('field types named like Object.prototype members are rejected', () => {

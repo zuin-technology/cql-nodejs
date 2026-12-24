@@ -1312,9 +1312,18 @@ function highlight(text) {
                     expect = 'operator';
             }
             else if (expect === 'operator') {
-                if (t === 'EXISTS')
+                if (t === 'EXISTS') {
                     kind = 'keyword'; // upper case only
-                expect = upper === 'EXISTS' ? 'logic' : 'value';
+                    expect = 'logic';
+                }
+                else if ((upper === 'AND' || upper === 'OR') && !inList) {
+                    // Recover when a bare word is followed directly by AND / OR (e.g. `威脅 AND msg : "x"`).
+                    kind = 'keyword';
+                    expect = 'field';
+                }
+                else {
+                    expect = upper === 'EXISTS' ? 'logic' : 'value';
+                }
             }
             else if (expect === 'value') {
                 if (NUMBER.test(t))
@@ -1337,7 +1346,7 @@ function highlight(text) {
 "lib/cjs/index.js": function (module, exports, require) {
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.highlight = exports.typeChar = exports.finishValue = exports.applySuggestion = exports.suggest = exports.CqlError = exports.isCidr = exports.isIP = exports.checkRegex = exports.quote = exports.format = exports.stringify = exports.fieldResolver = exports.validate = exports.parse = exports.CqlCompiler = void 0;
+exports.highlight = exports.typeChar = exports.finishValue = exports.applySuggestion = exports.suggest = exports.CqlError = exports.RAW_NAME = exports.isRawFieldName = exports.isCidr = exports.isIP = exports.checkRegex = exports.quote = exports.format = exports.stringify = exports.fieldResolver = exports.validate = exports.parse = exports.CqlCompiler = void 0;
 exports.check = check;
 const errors_js_1 = require("./errors.js");
 Object.defineProperty(exports, "CqlError", { enumerable: true, get: function () { return errors_js_1.CqlError; } });
@@ -1345,6 +1354,8 @@ const parser_js_1 = require("./parser.js");
 Object.defineProperty(exports, "parse", { enumerable: true, get: function () { return parser_js_1.parse; } });
 const validator_js_1 = require("./validator.js");
 Object.defineProperty(exports, "fieldResolver", { enumerable: true, get: function () { return validator_js_1.fieldResolver; } });
+Object.defineProperty(exports, "isRawFieldName", { enumerable: true, get: function () { return validator_js_1.isRawFieldName; } });
+Object.defineProperty(exports, "RAW_NAME", { enumerable: true, get: function () { return validator_js_1.RAW_NAME; } });
 Object.defineProperty(exports, "validate", { enumerable: true, get: function () { return validator_js_1.validate; } });
 const stringify_js_1 = require("./stringify.js");
 Object.defineProperty(exports, "stringify", { enumerable: true, get: function () { return stringify_js_1.stringify; } });
@@ -1948,8 +1959,16 @@ class Parser {
                 return this.parseFieldFilter(t);
             case 'bool':
                 return this.fail('reserved_word', t.start, t.end, `${t.text} 是保留字，不能當欄位名稱`);
-            case 'bare':
+            case 'bare': {
+                this.lx.next();
+                const text = this.lx.slice(t.start, t.end);
+                const o = this.lx.peek();
+                if (!/[=:<>]/.test(text) && o.type !== 'op' && !isKw(o, 'EXISTS')) {
+                    const hint = o.type === 'eof' && this.lx.consumed === 1 ? '；不支援全文搜尋' : '';
+                    return this.fail('missing_operator', o.start, o.end, `${text} 後面少運算子（= : =~ > >= < <= EXISTS）${hint}`);
+                }
                 return this.fail('invalid_field', t.start, t.end, '欄位名稱只能有英文字母、數字、_，用 . 分段');
+            }
             case 'eof':
                 if (this.lx.consumed === 0)
                     this.fail('empty_query', t.start, t.end, '查詢是空的');
@@ -2783,6 +2802,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.MAX_SUGGESTIONS = exports.RAW_NAME = void 0;
 exports.fieldEntries = fieldEntries;
 exports.normalizeSchema = normalizeSchema;
+exports.isRawFieldName = isRawFieldName;
 exports.normalizeRawFields = normalizeRawFields;
 exports.fieldNames = fieldNames;
 exports.fieldResolver = fieldResolver;
@@ -2857,6 +2877,15 @@ function assertFieldType(name, type) {
 }
 /** A whole raw field name, as the parser reads names: raw { "." [A-Za-z0-9_@][A-Za-z0-9_]* }. */
 exports.RAW_NAME = /^raw(\.[A-Za-z0-9_@][A-Za-z0-9_]*)+$/i;
+/**
+ * True when `name` is a valid `raw.` field name (matching what `setRawFields` and `parse` accept).
+ * The `raw.` prefix is case-insensitive (`RAW.port` is valid and normalized to `raw.port` by
+ * `setRawFields`, `parse`, `stringify`, and `format`); the part after `raw.` is case-sensitive.
+ * Accepts any value so callers need not check the type.
+ */
+function isRawFieldName(name) {
+    return typeof name === 'string' && exports.RAW_NAME.test(name);
+}
 /**
  * The types given for `raw.` fields, keyed as the parser writes the name:
  * `raw.` in lowercase, the rest as given (it is case-sensitive). Throws a

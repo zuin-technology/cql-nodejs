@@ -1,6 +1,6 @@
 import { CqlError } from './errors.js';
 import { parse } from './parser.js';
-import { allowRawOption, fieldResolver, normalizeRawFields, validate } from './validator.js';
+import { allowRawOption, fieldResolver, isRawFieldName, normalizeRawFields, RAW_NAME, validate } from './validator.js';
 import type { ValidateOptions } from './validator.js';
 import { stringify, format } from './stringify.js';
 import { quote } from './quote.js';
@@ -47,6 +47,6 @@ export function check(
 }
 
 export {
-  CqlCompiler, parse, validate, fieldResolver, stringify, format, quote, checkRegex, isIP, isCidr, CqlError,
+  CqlCompiler, parse, validate, fieldResolver, stringify, format, quote, checkRegex, isIP, isCidr, isRawFieldName, RAW_NAME, CqlError,
   suggest, applySuggestion, finishValue, typeChar, highlight,
 };

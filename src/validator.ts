@@ -84,6 +84,16 @@ function assertFieldType(name: string, type: unknown): asserts type is FieldType
 export const RAW_NAME = /^raw(\.[A-Za-z0-9_@][A-Za-z0-9_]*)+$/i;
 
 /**
+ * True when `name` is a valid `raw.` field name (matching what `setRawFields` and `parse` accept).
+ * The `raw.` prefix is case-insensitive (`RAW.port` is valid and normalized to `raw.port` by
+ * `setRawFields`, `parse`, `stringify`, and `format`); the part after `raw.` is case-sensitive.
+ * Accepts any value so callers need not check the type.
+ */
+export function isRawFieldName(name: unknown): boolean {
+  return typeof name === 'string' && RAW_NAME.test(name);
+}
+
+/**
  * The types given for `raw.` fields, keyed as the parser writes the name:
  * `raw.` in lowercase, the rest as given (it is case-sensitive). Throws a
  * TypeError for a name that is not a raw field, an unknown type, or a name
