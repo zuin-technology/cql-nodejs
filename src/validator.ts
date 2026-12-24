@@ -29,6 +29,28 @@ const looksNumeric = (s: string): boolean =>
   /^-?\d+(\.\d{1,20})?$/.test(s) && Math.abs(Number(s)) <= Number.MAX_SAFE_INTEGER;
 
 /**
+ * Check a `:` pattern value from a tree: only `\\` and `\*` are valid escapes,
+ * and a pattern cannot end with a lone backslash. (Trees from `parse` already
+ * satisfy this; hand-built trees may not.)
+ */
+function checkPattern(pattern: string): string | null {
+  const cs = Array.from(pattern);
+  for (let i = 0; i < cs.length; i++) {
+    if (cs[i] !== '\\') continue;
+    const next = cs[i + 1];
+    if (next === '\\' || next === '*') {
+      i++;
+      continue;
+    }
+    if (next === undefined) {
+      return '萬用字元不能以單獨的反斜線 \\ 結尾；反斜線本身請寫 \\\\';
+    }
+    return `認不得的跳脫 \\${next}，萬用字元只認得 \\\\ 和 \\*；反斜線本身請寫 \\\\`;
+  }
+  return null;
+}
+
+/**
  * `raw.` fields have no known type (unless rawFields gives one): every operator
  * is allowed, and each value only has to fit the operator (cql.md decision 9). `:` takes any
  * string: a wildcard pattern on a text field, an IP or CIDR on an ip field.
@@ -209,12 +231,13 @@ export function validate(tree: Node, fields: Fields, options?: ValidateOptions |
     suggestions++;
     return chars.slice(0, loc.start - 1).join('') + text + chars.slice(loc.end).join('');
   };
+  const locOf = (loc: Loc | undefined, fallback: Loc): Loc => loc ?? { start: fallback.start ?? 1, end: fallback.end ?? 1 };
   const report = (code: string, loc: Loc, message: string, suggestion?: string): void => {
     errors.push(new CqlError(code, loc.start, loc.end, message, suggestion).toJSON());
   };
 
   function fieldType(node: CompareNode | ExistsNode): SupportedType | 'raw' | null {
-    const loc: Loc = node.fieldLoc ?? node;
+    const loc = locOf(node.fieldLoc, node);
     // raw.* may name fields the system does not list; unless rawFields gives a type,
     // it is unknown, whatever the field list says, so values are checked against
     // the operator only.
@@ -260,7 +283,10 @@ export function validate(tree: Node, fields: Fields, options?: ValidateOptions |
           report('value_type', loc, message, replace(loc, quoteText(written)));
           return;
         }
-        if (kind === 'regex') {
+        if (kind === 'pattern') {
+          const err = checkPattern(value);
+          if (err) report('unknown_escape', loc, err);
+        } else if (kind === 'regex') {
           const err = checkRegex(value);
           // loc.start is the opening quote; the regex is the raw text right after it.
           if (err) {
@@ -333,6 +359,7 @@ export function validate(tree: Node, fields: Fields, options?: ValidateOptions |
   function checkCompare(node: CompareNode): void {
     const type = fieldType(node);
     if (!type) return;
+    const opLoc = locOf(node.opLoc, node);
     const kind = type === 'raw' ? RAW_RULES[node.op] : RULES[type][node.op];
     if (!kind) {
       // raw. fields allow every operator, so only a typed field gets here.
@@ -341,10 +368,10 @@ export function validate(tree: Node, fields: Fields, options?: ValidateOptions |
       if (node.op === '=~') message = `=~ 不能用在${label}欄位，Regex 只能用在字串欄位`;
       else if (COMPARE_OPS.has(node.op)) message = `大小比較不能用在${label}欄位`;
       else message = `${node.op} 不能用在${label}欄位`;
-      report('operator_not_allowed', node.opLoc, message);
+      report('operator_not_allowed', opLoc, message);
       return;
     }
-    node.values.forEach((v, i) => checkValue(node, kind, v, node.valueLocs[i], type === 'raw'));
+    node.values.forEach((v, i) => checkValue(node, kind, v, locOf(node.valueLocs?.[i], opLoc), type === 'raw'));
   }
 
   function walk(node: Node): void {

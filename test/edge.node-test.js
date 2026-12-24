@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parse, check, stringify, checkRegex, isIP, isCidr, quote } = require('..');
+const { parse, validate, check, stringify, checkRegex, isIP, isCidr, quote } = require('..');
 
 const FIELDS = {
   host_name: 'string',
@@ -785,4 +785,35 @@ test('numbers that String() writes with an exponent are written out in full, on 
   assert.equal(one(1.2345e21), 'x = 1234500000000000000000');
   assert.equal(one(1e-100), `x = 0.${'0'.repeat(99)}1`); // 100 decimals: the most
   assert.throws(() => one(5e-324), RangeError); // more than 100 decimals
+});
+
+test('validate rejects hand-built : pattern values with invalid escapes or trailing backslash (#8)', () => {
+  // Trailing lone backslash and unknown escapes on string and untyped raw. fields
+  for (const field of ['host_name', 'raw.path']) {
+    for (const bad of ['web\\', '\\', 'web\\\\\\', 'a\\x*', 'a\\n', 'say \\"hi\\"']) {
+      const errs = validate({ type: 'compare', field, op: ':', values: [bad] }, FIELDS);
+      assert.equal(errs.length, 1, `${field} : ${JSON.stringify(bad)}`);
+      assert.equal(errs[0].code, 'unknown_escape', `${field} : ${JSON.stringify(bad)}`);
+    }
+  }
+
+  // Multiple values: each invalid pattern reports an error, valid ones do not.
+  const mixed = validate({
+    type: 'compare', field: 'host_name', op: ':', values: ['john\\**', 'web\\', 'a\\x*'],
+    start: 1, end: 35, fieldLoc: { start: 1, end: 9 }, opLoc: { start: 11, end: 11 },
+    valueLocs: [{ start: 14, end: 22 }, { start: 25, end: 30 }, { start: 33, end: 38 }],
+  }, FIELDS);
+  assert.deepEqual(mixed.map((e) => ({ code: e.code, start: e.start, end: e.end })), [
+    { code: 'unknown_escape', start: 25, end: 30 },
+    { code: 'unknown_escape', start: 33, end: 38 },
+  ]);
+
+  // Valid : pattern escapes (\\ and \*) and decoded quotes still pass.
+  for (const ok of ['', 'john*', 'john\\**', 'C:\\\\Windows\\\\*', '\\\\', '\\*', 'say "hi"*', 'web\\\\']) {
+    assert.deepEqual(validate({ type: 'compare', field: 'host_name', op: ':', values: [ok] }, FIELDS), [], ok);
+    assert.deepEqual(validate({ type: 'compare', field: 'raw.path', op: ':', values: [ok] }, FIELDS), [], ok);
+  }
+
+  // Exact-match (=) string values are decoded plain text, so backslashes are literal and allowed.
+  assert.deepEqual(validate({ type: 'compare', field: 'host_name', op: '=', values: ['web\\', 'a\\x'] }, FIELDS), []);
 });
